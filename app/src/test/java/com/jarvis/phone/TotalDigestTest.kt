@@ -191,7 +191,8 @@ class TotalDigestTest {
         assertEquals(1, t.full.lines().count { it.startsWith("- 친구") })
         // 지어낸 숫자면 버리고 조각으로
         val bad = DailyDigest.total(DailyDigest.Day(listOf(pal), emptyList(), "", 3, 4), emptyMap(), at(22)) { "30분 늦게 출발" }
-        assertTrue(bad.full, "발이 너무 추워요" in bad.full && "30분" !in bad.full)
+        // 조각이 4개라 규칙으로 고름(날짜·시간 든 조각 + 마지막 조각) — 지어낸 '30분'은 없고 원문 조각이 나온다
+        assertTrue(bad.full, "오늘 정말 즐거웠어요" in bad.full && "30분" !in bad.full)
     }
 
     @Test fun 핵심에_한_사람은_한_줄() {
