@@ -306,6 +306,8 @@ object DailyDigest {
     const val MAX_PICK_ROOMS = 12      // 조각이 많은 방 중 AI 로 고르는 방(건수 많은 순) — 나머지는 규칙으로
     const val PICK_DEADLINE_MS = 4 * 60_000L
     const val MAX_OTHER_NAMES = 12     // 하루 정리의 '그 밖의 방' 이름(건수 많은 순) — 30곳이면 그 줄만 500자
+    /** 핵심 칸을 쓰는 최소 재료 줄 — 이 이하는 아래 칸이 곧 전부라 핵심이 되풀이일 뿐 */
+    const val CORE_MIN_LINES = 5
     private const val CORE_TOKENS = 2000   // 핵심 질문에 넣는 줄의 토큰 어림 상한(폰 작업 공간 4096)
 
     /** 그날 요약들의 ⭐ 키워드 줄(같은 줄은 한 번, 최근 것부터 10개) */
@@ -323,7 +325,7 @@ object DailyDigest {
             val w = SPEAKER.find(s)?.groupValues?.get(1)
             if (w != null) { who = w; s } else if (who != null) "$who: $s" else s
         }
-    }.map { BriefingComposer.clip(it, 70) }.distinct()
+    }.map { BriefingComposer.clip(BriefingComposer.tidy(it), 70) }.distinct()
 
     private val KEEP = Regex("(까지|오늘|내일|모레|[월화수목금토일]요일|\\d{1,2}일|\\d{1,2}시|\\d{1,2}:\\d{2}|\\d+교시|\\?|주세요|부탁)")
     /** AI 없이 고르기: 날짜·시간·부탁이 든 조각(최근 것)과 마지막 조각, 3개까지 시간 순서로 */
@@ -422,7 +424,7 @@ object DailyDigest {
         val askKeys = askRooms.map { it.first.key }.toSet()
         val askLines = askRooms.flatMap { (e, l) ->
             val more = if (l.size > 1) " (외 ${l.size - 1}건)" else ""
-            listOf("- ${e.room} · ${fmt.format(l.first().time)}: ${l.first().text}$more") +
+            listOf("- ${e.room} · ${fmt.format(l.first().time)}: ${BriefingComposer.tidy(l.first().text)}$more") +
                 l.drop(1).map { a -> "$DETAIL${fmt.format(a.time)} · ${BriefingComposer.clip(a.text, 160)}" } +
                 placed[e.key]!!.second.map { p -> "$DETAIL${span.format(p.from)}~${span.format(p.to)} · ${p.count}건: ${BriefingComposer.clip(p.point, 160)}" }
         }
@@ -465,7 +467,8 @@ object DailyDigest {
             val material = coreMaterial(d.keywords.map { "[키워드] " + it.removePrefix("- ") },
                 groupBlocks.flatMap { (h, ls) -> ls.filter { it.startsWith("- ") && !it.startsWith("- 그 밖에") }.map { "[${h.substringBefore(" (")}] " + it.removePrefix("- ") } },
                 meLines.map { (e, l) -> "[대화] ${e.room} (${e.count}건): $l" })
-            if (material.isNotEmpty()) core = runCatching { parseCore(ask(corePrompt(material)), material.joinToString(" ")) }.getOrNull()
+            // 재료가 몇 줄뿐이면 핵심을 쓰지 않는다 — 아래 칸에 이미 다 있어 같은 말이 두 번(2026-11-30 선생님 화면: 핵심 5줄 = 지인 연락·나에게 온 대화 그대로). AI 한 번도 아낌
+            if (material.size > CORE_MIN_LINES) core = runCatching { parseCore(ask(corePrompt(material)), material.joinToString(" ")) }.getOrNull()
             if (core != null) usedAi = true
         }
 
@@ -541,9 +544,11 @@ object DailyDigest {
                 l.startsWith("-") -> cur?.add(l.removePrefix("-").trim())
             }
         }
-        fun clean(ls: List<String>, cap: Int) = ls.map { it.removePrefix("- ").trim() }
+        // 한 사람(방)은 핵심에 한 줄만 — 같은 이름이 여러 줄이면 첫 줄(중요한 것부터 쓰라고 했으니)만(2026-11-30 같은 사람 3줄)
+        fun clean(ls: List<String>, cap: Int): List<String> { val names = mutableSetOf<String>(); return ls.map { it.removePrefix("- ").trim() }
             .filter { it.isNotEmpty() && !it.startsWith("없음") && BriefingComposer.grounded(it, source) }
-            .map { "- " + BriefingComposer.soften(it) }.distinct().take(cap)
+            .map { "- " + BriefingComposer.soften(BriefingComposer.tidy(it)) }.distinct()
+            .filter { l -> nameKey(l)?.let { names.add(it) } ?: true }.take(cap) }
         val c = clean(core, 5)
         if (c.isEmpty()) return null
         return c to clean(tomorrow, 2).filter { "내일" in it || "내일" in source }

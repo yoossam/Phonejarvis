@@ -662,6 +662,15 @@ object BriefingComposer {
         Regex("https?://\\S+") to "(링크)",
         Regex("\\[댓글\\]\\s*") to "",
     )
+    /** 메신저가 대신 쓴 안내문(사진·송금 등)을 짧게 — 2026-11-30 하루 정리에 '12,000원을 보냈어요. 송금 받기 전까지 …취소할 수 있어요.'가 통째로 */
+    private val SYSTEM_MSG = listOf(
+        Regex("([\\d,]+)원을 보냈어요\\.?(\\s*송금 받기 전까지[^/]*?취소할 수 있어요\\.?)?") to "(송금 $1원)",
+        Regex("사진 ?(\\d+장)?을 보냈습니다\\.?") to "(사진)",
+        Regex("동영상을 보냈습니다\\.?") to "(동영상)",
+        Regex("이모티콘을 보냈습니다\\.?") to "(이모티콘)",
+    )
+    fun tidy(s: String): String = SYSTEM_MSG.fold(s) { acc, (re, to) -> re.replace(acc, to) }.replace(Regex("\\s{2,}"), " ").trim()
+
     /** 요약 글에서 '지시·명령·통보'를 '…라고 함'·'부탁'·'알림'으로 */
     fun soften(s: String): String = STIFF.fold(s) { acc, (re, to) -> re.replace(acc, to) }
 

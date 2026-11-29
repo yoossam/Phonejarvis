@@ -166,6 +166,31 @@ class TotalDigestTest {
         assertFalse(t.short, t.short.lines().any { it.startsWith(DailyDigest.DETAIL) })
     }
 
+    // 2026-11-30 선생님 화면: 조용한 날 핵심 5줄이 아래 '지인 연락'·'나에게 온 대화'를 그대로 되풀이, 같은 사람이 3줄, 메신저 안내문이 통째로
+    @Test fun 조용한_날은_핵심을_쓰지_않고_안내문은_짧게() = runBlocking {
+        val fam = entry("가족", 2, listOf(RoomDay.Part(at(15), at(15), 2, "사진을 보냈습니다. / 나들이 ㅋㅋㅋ")), kind = RoomDay.GROUP, app = "👔 지인")
+        val pal = entry("친구", 4, listOf(RoomDay.Part(at(14), at(15), 4, "늦게 출발해요 / 12,000원을 보냈어요. 송금 받기 전까지 보낸 분은 내역 상세화면에서 취소할 수 있어요.")),
+            kind = RoomDay.GROUP, app = "👔 지인")
+        val asked = mutableListOf<String>()
+        val t = DailyDigest.total(DailyDigest.Day(listOf(fam, pal), emptyList(), "", 3, 6), emptyMap(), at(22)) { p -> asked += p; "✨ 오늘의 핵심:\n- 가족: 나들이" }
+        assertTrue(asked.none { "오늘의 핵심" in it })                     // 재료 2줄 — 핵심을 묻지 않음
+        assertFalse(t.full, "✨ 오늘의 핵심" in t.full)
+        assertTrue(t.full, "(사진)" in t.full && "(송금 12,000원)" in t.full)
+        assertFalse(t.full, "취소할 수 있어요" in t.full || "사진을 보냈습니다" in t.full)
+    }
+
+    @Test fun 핵심에_한_사람은_한_줄() {
+        val src = "친구: 늦게 출발 친구: 발이 추움 친구: 송금 동료: 회의 3시"
+        val (core, _) = DailyDigest.parseCore("✨ 오늘의 핵심:\n- 친구: 늦게 출발\n- 친구: 발이 추움\n- 친구: 송금\n- 동료: 회의 3시", src)!!
+        assertEquals(listOf("- 친구: 늦게 출발", "- 동료: 회의 3시"), core)
+    }
+
+    @Test fun 메신저_안내문_짧게() {
+        assertEquals("(사진) 도서관 나들이", BriefingComposer.tidy("사진을 보냈습니다. 도서관 나들이"))
+        assertEquals("(사진)", BriefingComposer.tidy("사진 3장을 보냈습니다."))
+        assertEquals("(송금 12,000원)", BriefingComposer.tidy("12,000원을 보냈어요. 송금 받기 전까지 보낸 분은 내역 상세화면에서 취소할 수 있어요."))
+    }
+
     @Test fun 꼭_받을_사람도_묻는_말만_답할_것() {
         assertTrue(BriefingComposer.directAsk("쓰다가 맥 망가지면 서버 죽는거아냐?ㅋㅋ"))
         assertTrue(BriefingComposer.directAsk("내일까지 자료 보내 주세요"))
