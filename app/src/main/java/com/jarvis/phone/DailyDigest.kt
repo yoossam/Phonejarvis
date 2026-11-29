@@ -302,7 +302,8 @@ object DailyDigest {
     data class Total(val full: String, val short: String, val byAi: Boolean)
 
     const val DETAIL = "  · "          // 3층 구간별 요약 줄의 머리(화면에서 접어 둠)
-    const val MAX_SEGS = 3             // 방별 하루 한 줄에 넣는 조각
+    const val MAX_SEGS = 3             // 방별 하루 한 줄에 넣는 조각(AI 정리가 없을 때)
+    const val SUM_MIN_CHARS = 50       // 조각을 이어 붙여 이보다 길면 AI 가 한 줄로 정리(짧으면 원문 그대로가 더 정확)
     const val MAX_PICK_ROOMS = 12      // 조각이 많은 방 중 AI 로 고르는 방(건수 많은 순) — 나머지는 규칙으로
     const val PICK_DEADLINE_MS = 4 * 60_000L
     const val MAX_OTHER_NAMES = 12     // 하루 정리의 '그 밖의 방' 이름(건수 많은 순) — 30곳이면 그 줄만 500자
@@ -340,6 +341,19 @@ object DailyDigest {
         segs.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n") + "\n" +
         "오늘 이 방에서 있었던 일을 가장 잘 보여 주는 줄 번호를 ${MAX_SEGS}개까지 쉼표로만 답해. 다른 말은 쓰지 마. " +
         "약속·결정·날짜·시간·장소·부탁이 든 줄을 먼저, 맞장구·감탄은 고르지 마.\n예시: 2, 5"
+
+    /** 한 방의 하루를 한 줄로 — [talk] 는 대화방(여럿이 말할 수 있음), 아니면 한 사람(이름은 줄 앞에 이미 있음) */
+    fun sumPrompt(room: String, talk: Boolean, segs: List<String>): String =
+        "너는 교사인 사용자의 비서야. '$room'에서 오늘 온 말들이야.\n" + segs.joinToString("\n") { "- $it" } + "\n" +
+        "이 말들을 한 줄(60자 안쪽)로 정리해. 약속·결정·날짜·시간·장소·금액·부탁은 그대로 옮기고, 맞장구·감탄·인사는 빼. 줄에 없는 내용·감정은 쓰지 마. " +
+        (if (talk) "여럿이 말했으면 누가 한 말인지 이름을 붙여. " else "말한 사람 이름은 쓰지 마(이미 앞에 있음). ") +
+        "정리한 한 줄만 답해."
+
+    /** AI 정리 한 줄 → 다듬은 글. 비었거나 원문에 없는 숫자가 들면 null(조각으로) */
+    fun parseSum(reply: String, source: String): String? = reply.replace("*", "").lines().map { it.trim().removePrefix("-").trim() }
+        .firstOrNull { it.isNotEmpty() }?.removePrefix("정리:")?.trim()
+        ?.let { BriefingComposer.clip(BriefingComposer.soften(BriefingComposer.tidy(it)), 90) }
+        ?.takeIf { it.length >= 4 && BriefingComposer.grounded(it, source) }
 
     /** AI 답 → 고른 번호(시간 순서). 못 읽으면 null(규칙으로) */
     fun parsePick(reply: String, size: Int): List<Int>? = Regex("\\d{1,3}").findAll(reply)
@@ -391,26 +405,28 @@ object DailyDigest {
         val placed = rooms.associate { it.key to place(it, replied) }
         fun lvOf(e: RoomDay.Entry) = placed[e.key]?.first ?: e.level
         val segsOf = rooms.associate { it.key to segments(placed[it.key]!!.second) }
-        // AI 로 고르는 방은 가까운 방(나에게 → 내가 속한 방)부터, 같으면 건수 많은 순. 그 밖의 방은 줄을 쓰지 않음
-        val needPick = rooms.filter { lvOf(it) != Relevance.OTHER && (segsOf[it.key]?.size ?: 0) > MAX_SEGS }
+        // 한 사람(방)은 하나의 정리로(2026-11-30 선생님 "하루 요약에서도 한 사람은 하나의 정리로"): 말 조각을 이어 붙이면 길어지는 방은
+        // AI 가 그 방의 하루를 한 줄로 정리한다(예전: 조각 몇 개를 골라 원문 그대로 이어 붙임 — '10분만늦게출발해유 / 발이너무추워요 / …').
+        // 가까운 방(나에게 → 내가 속한 방)부터, 같으면 건수 많은 순. 원문에 없는 숫자가 든 정리는 버리고 조각으로. 그 밖의 방은 줄을 쓰지 않음
+        val needSum = rooms.filter { e -> lvOf(e) != Relevance.OTHER && segsOf[e.key].orEmpty().let { it.size >= 2 && joinSegs(it).length > SUM_MIN_CHARS } }
             .sortedWith(compareBy<RoomDay.Entry> { lvOf(it) }.thenByDescending { it.count })
-        val picks = mutableMapOf<String, List<Int>>()
+        val sums = mutableMapOf<String, String>()
         var usedAi = false
         if (ask != null) {
             val until = System.currentTimeMillis() + PICK_DEADLINE_MS
-            for (e in needPick.take(MAX_PICK_ROOMS)) {
+            for (e in needSum.take(MAX_PICK_ROOMS)) {
                 if (System.currentTimeMillis() > until) break
-                val segs = segsOf[e.key]!!
-                runCatching { parsePick(ask(pickPrompt(e.room, segs)), segs.size) }.getOrNull()?.let { picks[e.key] = it; usedAi = true }
+                val segs = segsOf[e.key]!!.takeLast(30)
+                runCatching { parseSum(ask(sumPrompt(e.room, e.kind == RoomDay.TALK, segs)), segs.joinToString(" ")) }.getOrNull()?.let { sums[e.key] = it; usedAi = true }
             }
         }
         fun line(e: RoomDay.Entry): String? {
             if (lvOf(e) == Relevance.OTHER) return null   // 🎯 그 밖의 방은 이름과 건수만
             val segs = segsOf[e.key].orEmpty()
             if (segs.isEmpty()) return null
-            val idx = picks[e.key] ?: rulePick(segs)
             val done = if (e.asks.isNotEmpty() && openAsks(e, replied).isEmpty()) " · ✔ 답함" else ""
-            return joinSegs(idx.map { segs[it] }) + done
+            sums[e.key]?.let { return it + done }
+            return joinSegs(rulePick(segs).map { segs[it] }) + done
         }
         /** 3층: 구간이 둘 넘는 방은 구간별 요약을 접어 둠 */
         fun details(e: RoomDay.Entry): List<String> = placed[e.key]!!.second.takeIf { it.size >= 2 }.orEmpty()

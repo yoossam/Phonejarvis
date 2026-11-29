@@ -131,16 +131,16 @@ class TotalDigestTest {
         val asked = mutableListOf<String>()
         val t = DailyDigest.total(day500(), emptyMap(), at(22)) { p ->
             asked += p
-            if ("줄 번호" in p) "1, 2, 3"
+            if ("한 줄(60자" in p) "1시 모임, 장소는 강당0"
             else "✨ 오늘의 핵심:\n- 큰방1: 1시 모임\n- 큰방2: 99시 모임\n- 학교종이: 설문지 배포\n📅 내일 챙길 것:\n- 없음"
         }
         assertTrue(t.byAi)
-        assertEquals(5 + 1, asked.size)                                   // 큰 방 5곳 고르기 + 핵심 한 번
+        assertEquals(5 + 1, asked.size)                                   // 큰 방 5곳 한 줄 정리 + 핵심 한 번
         assertFalse(asked.last(), "[답할 것]" in asked.last())             // 핵심은 🙋 와 겹치지 않게 — 답할 것은 재료에서 뺌
         assertTrue(t.full, "✨ 오늘의 핵심" in t.full && "- 큰방1: 1시 모임" in t.full)
         assertFalse(t.full, "99시" in t.full)                              // 원문에 없는 숫자는 버림
         assertFalse(t.full, "📅 내일 챙길 것" in t.full)                    // 없음이면 칸 없이
-        assertTrue(t.full, "- 큰방1 (60건): 사람0: 큰방1 이야기0 / 1시 모임 / 다른0: 좋아요 장소는 강당0" in t.full)
+        assertTrue(t.full, "- 큰방1 (60건): 1시 모임, 장소는 강당0" in t.full)          // 한 방은 하나의 정리로(2026-11-30)
         assertTrue(t.short, "✨ 오늘의 핵심" in t.short)
     }
 
@@ -177,6 +177,21 @@ class TotalDigestTest {
         assertFalse(t.full, "✨ 오늘의 핵심" in t.full)
         assertTrue(t.full, "(사진)" in t.full && "(송금 12,000원)" in t.full)
         assertFalse(t.full, "취소할 수 있어요" in t.full || "사진을 보냈습니다" in t.full)
+    }
+
+    // 2026-11-30 선생님: 하루 요약에서도 한 사람은 하나의 정리로 — 말 조각 이어 붙이기 대신 AI 한 줄, 원문에 없는 숫자면 조각으로
+    @Test fun 한_사람은_하나의_정리로() = runBlocking {
+        val pal = entry("친구", 4, listOf(RoomDay.Part(at(14), at(15), 4, "10분만 늦게 출발해요 스트레칭 좀 하고 갈게요 / 발이 너무 추워요 / 12,000원을 보냈어요. / 오늘 정말 즐거웠어요 다음에 또 봐요")),
+            kind = RoomDay.GROUP, app = "👔 지인")
+        val asked = mutableListOf<String>()
+        val t = DailyDigest.total(DailyDigest.Day(listOf(pal), emptyList(), "", 3, 4), emptyMap(), at(22)) { p ->
+            asked += p; "10분 늦게 출발, 발이 추움, 12,000원 송금" }
+        assertTrue(asked.single(), "말한 사람 이름은 쓰지 마" in asked.single())
+        assertTrue(t.full, "- 친구 (4건) · 15:00: 10분 늦게 출발, 발이 추움, 12,000원 송금" in t.full)
+        assertEquals(1, t.full.lines().count { it.startsWith("- 친구") })
+        // 지어낸 숫자면 버리고 조각으로
+        val bad = DailyDigest.total(DailyDigest.Day(listOf(pal), emptyList(), "", 3, 4), emptyMap(), at(22)) { "30분 늦게 출발" }
+        assertTrue(bad.full, "발이 너무 추워요" in bad.full && "30분" !in bad.full)
     }
 
     @Test fun 핵심에_한_사람은_한_줄() {
