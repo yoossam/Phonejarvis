@@ -1084,7 +1084,7 @@ private fun CustomGroupCard(vm: JarvisViewModel, g: PeopleGroup) {
             Button(onClick = { if (vm.addMembers(g.id, raw) > 0) raw = "" }, enabled = raw.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("넣기") }
             Text("알림에 뜨는 이름 그대로 넣으세요. 그 이름이 보낸 알림이나, 내용에 그 이름이 나온 알림을 이 묶음으로 모아요.",
                 style = MaterialTheme.typography.bodySmall)
-            val recent = vm.recentSenders.filter { it !in members }
+            val recent = People.notYetMembers(vm.recentSenders, members)
             if (recent.isNotEmpty()) {
                 Text("최근 연락한 사람에서 고르기 · 누르면 바로 들어가요", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

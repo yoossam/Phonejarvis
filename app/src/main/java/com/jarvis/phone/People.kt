@@ -135,6 +135,15 @@ object People {
     // 2026-12-02 선생님 캡처: 같은 사람이 '+ 권지혜 선생님' 단추로 두 번 뜨고 묶음에 '선생님'이 두 개 — 눈에는 같아도 다른 글자였다
     private fun norm(s: String) = s.filter { it.isLetterOrDigit() }
 
+    /**
+     * 추천 단추에 보여 줄 이름만(순수 — 시험): 이미 묶음에 든 사람(이름이 들어 있으면 — '권지혜'가 있으면 '권지혜 선생님'도)과
+     * 눈에 같은 이름의 되풀이는 뺌. 2026-12-02 선생님: 넣은 사람이 추천에 계속 뜸
+     */
+    fun notYetMembers(recent: List<String>, members: List<String>): List<String> {
+        val have = members.map(::norm).filter { it.length >= 2 && !isTitleOnly(it) }
+        return recent.filter { r -> norm(r).let { n -> n.length >= 2 && have.none { n.contains(it) } } }.distinctBy(::norm)
+    }
+
     /** 호칭만 있는 말인가('선생님'·'쌤'·'부장님') — 이름이 아니라서 사람을 알아보는 데 쓰지 않음(순수 — 시험) */
     private val TITLES = setOf("선생님", "선생", "쌤", "샘", "님", "부장", "부장님", "교감", "교감님", "교장", "교장님", "교감선생님", "교장선생님", "부장선생님",
         "선배", "선배님", "후배", "어머니", "어머님", "아버지", "아버님", "엄마", "아빠", "주무관", "주무관님", "실무사", "실무사님", "장학사", "장학사님", "교수님", "원장님", "대표님", "사장님")

@@ -28,6 +28,11 @@ class PeopleTest {
         assertNull(People.find(book, noti("박민수\u200B선생님", "네"), bodyToo = false))
     }
 
+    @Test fun 이미_넣은_사람은_추천에_다시_안_뜸() {
+        val recent = listOf("카카오톡", "권지혜 선생님", "권지혜\u200B 선생님", "김현수선생님", "박민수 선생님", "박민수  선생님")
+        assertEquals(listOf("카카오톡", "박민수 선생님"), People.notYetMembers(recent, listOf("권지혜", "김현수선생님", "선생님")))
+    }
+
     @Test fun 띄어_쓴_이름도_붙여_쓴_알림과_맞음() {
         val book = listOf(group to listOf("권지혜 선생님"))
         assertEquals("권지혜 선생님", People.find(book, noti("권지혜선생님", "네"), bodyToo = false)?.second)
