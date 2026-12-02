@@ -92,6 +92,13 @@ object People {
         p(ctx).edit().putStringSet("m_$id", members(ctx, id).toSet() + names).apply()
         return names
     }
+    /** 이름 하나를 그대로 넣기(띄어 쓴 이름·별명도 나누지 않음) — 최근 연락한 사람에서 고를 때 */
+    fun addExact(ctx: Context, id: String, name: String): List<String> {
+        val n = name.trim().take(20)
+        if (n.length < 2 || isTitleOnly(n)) return emptyList()
+        p(ctx).edit().putStringSet("m_$id", members(ctx, id).toSet() + n).apply()
+        return listOf(n)
+    }
     fun removeMember(ctx: Context, id: String, name: String) {
         p(ctx).edit().putStringSet("m_$id", members(ctx, id).toSet() - name).apply()
     }
@@ -101,7 +108,10 @@ object People {
         raw.split(Regex("""[,\n;/·、，]+""")).flatMap { piece ->
             val words = piece.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
             // "김 교감"처럼 한 글자 조각이 있으면 붙여 쓴 한 이름으로, 아니면 띄어쓰기마다 한 사람
-            if (words.any { it.length == 1 }) listOf(words.joinToString("")) else words
+            if (words.any { it.length == 1 }) listOf(words.joinToString(""))
+            // 호칭('선생님'·'쌤'·'부장님')은 혼자 이름이 되지 않고 앞 이름에 붙음 — '권지혜 선생님'이 '권지혜'와 '선생님' 두 사람으로 들어가
+            // '선생님'이 붙은 모든 사람의 연락이 한 사람 줄에 섞였다(2026-12-02 선생님 캡처)
+            else words.fold(mutableListOf<String>()) { out, w -> if (isTitleOnly(w) && out.isNotEmpty()) out[out.size - 1] = out.last() + " " + w else out += w; out }
         }.map { it.trim('(', ')', '[', ']', '"', '\'', '.', ':') }
             .filter { it.length in 2..20 && it.count { c -> c.isDigit() } < 4 }
             .distinct()
@@ -123,6 +133,11 @@ object People {
 
     private fun norm(s: String) = s.filterNot { it.isWhitespace() || it in "()[]<>-" }
 
+    /** 호칭만 있는 말인가('선생님'·'쌤'·'부장님') — 이름이 아니라서 사람을 알아보는 데 쓰지 않음(순수 — 시험) */
+    private val TITLES = setOf("선생님", "선생", "쌤", "샘", "님", "부장", "부장님", "교감", "교감님", "교장", "교장님", "교감선생님", "교장선생님", "부장선생님",
+        "선배", "선배님", "후배", "어머니", "어머님", "아버지", "아버님", "엄마", "아빠", "주무관", "주무관님", "실무사", "실무사님", "장학사", "장학사님", "교수님", "원장님", "대표님", "사장님")
+    fun isTitleOnly(name: String): Boolean = norm(name) in TITLES
+
     /** 이 알림이 어느 묶음의 누구 것인지: 보낸 사람·방 이름에 이름이 있으면(2글자 이상), 없으면 내용에 있으면(3글자 이상) */
     /** bodyToo=false: 보낸 사람·방 이름으로만(요약에서 사람별로 묶을 때 — 내용에 이름이 나온 것은 그 사람이 보낸 게 아님) */
     fun find(book: List<Pair<PeopleGroup, List<String>>>, n: NotiItem, bodyToo: Boolean = true): Pair<PeopleGroup, String>? {
@@ -130,13 +145,14 @@ object People {
         val who = listOf(n.title, n.room).filter { it.isNotBlank() }.map(::norm)
         for ((g, names) in book) for (name in names) {
             val m = norm(name)
-            if (m.length >= 2 && who.any { it == m || it.contains(m) }) return g to name
+            // 예전에 호칭만 따로 들어간 이름('선생님')은 건너뜀 — 그 호칭이 붙은 모든 사람을 한 사람으로 보던 것
+            if (m.length >= 2 && !isTitleOnly(m) && who.any { it == m || it.contains(m) }) return g to name
         }
         if (!bodyToo) return null
         val body = norm(n.text)
         for ((g, names) in book) for (name in names) {
             val m = norm(name)
-            if (m.length >= 3 && body.contains(m)) return g to name
+            if (m.length >= 3 && !isTitleOnly(m) && body.contains(m)) return g to name
         }
         return null
     }

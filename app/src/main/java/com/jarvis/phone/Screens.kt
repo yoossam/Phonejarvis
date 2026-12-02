@@ -1088,7 +1088,7 @@ private fun CustomGroupCard(vm: JarvisViewModel, g: PeopleGroup) {
             if (recent.isNotEmpty()) {
                 Text("최근 연락한 사람에서 고르기 · 누르면 바로 들어가요", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    recent.forEach { s -> AssistChip(onClick = { vm.addMembers(g.id, s) }, label = { Text("+ $s") }) }
+                    recent.forEach { s -> AssistChip(onClick = { vm.addMemberExact(g.id, s) }, label = { Text("+ $s") }) }
                 }
             }
         }

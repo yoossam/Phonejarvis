@@ -496,6 +496,12 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
         if (added.isNotEmpty()) { status = "👥 ${added.size}명 넣었어요. 이 이름이 보이는 알림을 이 묶음으로 모아요."; refresh() }
         return added.size
     }
+    /** 최근 연락한 사람에서 고른 이름은 나누지 않고 그대로 */
+    fun addMemberExact(id: String, name: String) {
+        val added = People.addExact(getApplication<Application>(), id, name)
+        reloadGroups()
+        if (added.isNotEmpty()) { status = "👥 ${added.first()} 님을 넣었어요. 이 이름이 보이는 알림을 이 묶음으로 모아요."; refresh() }
+    }
     fun removeMember(id: String, name: String) { People.removeMember(getApplication<Application>(), id, name); reloadGroups(); refresh() }
     /** 오늘 탭: 묶음별 오늘 연락 (묶음, [(이름, 알림)]) */
     var peopleToday by mutableStateOf<List<Pair<PeopleGroup, List<Pair<String, NotiItem>>>>>(emptyList())
