@@ -21,6 +21,13 @@ class PeopleTest {
         assertEquals("권지혜", People.find(book, noti("권지혜 선생님", "오키요~~!!"), bodyToo = false)?.second)
     }
 
+    @Test fun 안_보이는_글자가_낀_이름도_같은_사람으로() {
+        val book = listOf(group to listOf("권지혜", "김현수선생님", "선생님", "선생님\u200B"))
+        assertEquals("김현수선생님", People.find(book, noti("김현수\u200B선생님", "형 너무 좋죠"), bodyToo = false)?.second)
+        assertEquals("권지혜", People.find(book, noti("권\u2068지혜\u2069 선생님", "오키요~~!!"), bodyToo = false)?.second)
+        assertNull(People.find(book, noti("박민수\u200B선생님", "네"), bodyToo = false))
+    }
+
     @Test fun 띄어_쓴_이름도_붙여_쓴_알림과_맞음() {
         val book = listOf(group to listOf("권지혜 선생님"))
         assertEquals("권지혜 선생님", People.find(book, noti("권지혜선생님", "네"), bodyToo = false)?.second)

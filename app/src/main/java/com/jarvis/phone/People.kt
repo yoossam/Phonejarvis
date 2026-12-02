@@ -131,7 +131,9 @@ object People {
     /** 규칙(끈 방·광고에서도 놓치지 않기)에 쓸 이름들 */
     fun allNames(ctx: Context): List<String> = customBook(ctx).flatMap { it.second }
 
-    private fun norm(s: String) = s.filterNot { it.isWhitespace() || it in "()[]<>-" }
+    // 글자·숫자만 남김 — 띄어쓰기·괄호뿐 아니라 메신저가 이름에 끼워 넣는 안 보이는 글자(폭 없는 칸 등)도 뗌.
+    // 2026-12-02 선생님 캡처: 같은 사람이 '+ 권지혜 선생님' 단추로 두 번 뜨고 묶음에 '선생님'이 두 개 — 눈에는 같아도 다른 글자였다
+    private fun norm(s: String) = s.filter { it.isLetterOrDigit() }
 
     /** 호칭만 있는 말인가('선생님'·'쌤'·'부장님') — 이름이 아니라서 사람을 알아보는 데 쓰지 않음(순수 — 시험) */
     private val TITLES = setOf("선생님", "선생", "쌤", "샘", "님", "부장", "부장님", "교감", "교감님", "교장", "교장님", "교감선생님", "교장선생님", "부장선생님",
