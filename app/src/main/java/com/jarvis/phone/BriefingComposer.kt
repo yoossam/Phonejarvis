@@ -599,6 +599,31 @@ object BriefingComposer {
     }
     private fun grams(s: String) = s.filter { !it.isWhitespace() }.windowed(2).toSet()
     fun overlapPublic(a: String, b: String) = overlap(a, b)
+
+    /**
+     * 🙋 답장할 연락 줄의 내용 — 요약 화면·하루 정리가 함께 씀.
+     * 2026-12-03 선생님: '"…마들렌을 나눠줄 예정이에요~"라고 함 (…마들렌을 나눠줄 예정임)'처럼 원문 따옴표와 AI 요약이 같은 말을 두 번.
+     * 물음이 원문 그대로(따옴표·줄이지 못한 말)이고 요약과 겹치면 요약만. 짧게 줄인 부탁(…달라고 함)은 할 일을 또렷이 보여 주므로 그대로 '물음 (요약)'
+     */
+    fun replyDetail(r: RoomSummary, daily: Boolean = false): String {
+        val point = dropName(r.point, r.conv.room)
+        return when {
+            // 요약 화면은 나에게 한 말과 앞뒤 원문 그대로(물음이 그 안에 있음), 하루 정리는 나에게 한 말만
+            r.mention -> if (daily) r.ask.ifEmpty { r.point } else r.point
+            r.ask.isNotEmpty() && r.byModel && !r.point.contains(r.ask) ->
+                if (point.isNotBlank() && askRepeats(r.ask, point)) point else "${r.ask} ($point)"
+            !r.byModel && r.ask.isNotEmpty() && r.point.contains(r.ask) -> point   // 원문 그대로 — 물음만 떼지 않고 앞뒤 말까지
+            else -> r.ask.ifEmpty { point }
+        }
+    }
+    private val SHORT_ASK = Regex("(함|물음|요청|부탁)\\.?$")
+    /** 물음이 요약의 되풀이인가: 원문 그대로(따옴표·줄이지 못한 말)이고 두 글자 조각이 20% 넘게 겹칠 때 */
+    fun askRepeats(ask: String, point: String): Boolean {
+        val a = ask.trim()
+        if (!a.startsWith("\"") && SHORT_ASK.containsMatchIn(a)) return false
+        val body = a.removePrefix("\"").replace(Regex("\"(라고 (함|물음))?\\.?$"), "")
+        return maxOf(overlap(body, point), overlap(point, body)) >= 0.2
+    }
     private fun overlap(a: String, b: String): Double { val ga = grams(a); val gb = grams(b); return if (ga.isEmpty()) 0.0 else ga.count { it in gb }.toDouble() / ga.size }
 
     /**
@@ -1190,12 +1215,7 @@ object BriefingComposer {
         if (replies.isNotEmpty() || talk.isNotEmpty() || others.isNotEmpty()) {
             append("💬 대화 요약 (${rooms.size + leftover.size}개 방" + (if (replies.isNotEmpty()) " · 🙋 답장 ${replies.size}" else "") + ")\n")
             replies.forEach { r ->
-                val detail = when {
-                    r.mention -> r.point   // 나에게 한 말과 앞뒤 원문 그대로(물음이 그 안에 있음)
-                    r.ask.isNotEmpty() && r.byModel && !r.point.contains(r.ask) -> "${r.ask} (${dropName(r.point, r.conv.room)})"
-                    !r.byModel && r.ask.isNotEmpty() && r.point.contains(r.ask) -> dropName(r.point, r.conv.room)   // 원문 그대로 — 물음만 떼지 않고 앞뒤 말까지
-                    else -> r.ask.ifEmpty { dropName(r.point, r.conv.room) }
-                }
+                val detail = replyDetail(r)
                 append("- 🙋 ${r.conv.room} · ${fmt.format(r.conv.last)}: $detail" + more(r) + "\n")
             }
             talk.forEach { r ->

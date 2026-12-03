@@ -55,6 +55,19 @@ class TotalDigestTest {
         assertFalse(chatter.hasContent)
     }
 
+    // 2026-12-03 선생님 화면: 원문 따옴표 뒤 괄호에 같은 내용 요약이 또 — 겹치면 요약만, 다른 내용이면 둘 다
+    @Test fun 답할_것은_원문과_요약이_겹치면_요약만() {
+        val conv = BriefingComposer.Conversation("카카오톡", "담당 선생님", listOf(
+            NotiItem(1, "com.kakao.talk", "카카오톡", "담당 선생님", "공연은 따로 없지만, 직접 만든 쿠키를 나눠줄 예정이에요~ 시간되시면 오셔서 즐겨주시면 감사드리겠습니다~", at(18))))
+        val quoted = BriefingComposer.quotedAsk(conv.items.single().text)
+        val r = BriefingComposer.RoomSummary(conv, "내일 학교에서 축제가 열리며, 담임 선생님이 직접 만든 쿠키를 나눠줄 예정임", quoted, true, byModel = true)
+        assertEquals(r.point, BriefingComposer.replyDetail(r))
+        val other = r.copy(point = "12일부터 13일까지 숙소 예약 확정 안내", ask = "조식신청 : 전일 저녁 9시 마감")
+        assertEquals("조식신청 : 전일 저녁 9시 마감 (12일부터 13일까지 숙소 예약 확정 안내)", BriefingComposer.replyDetail(other))
+        val short = r.copy(point = "체험학습 일정 안내함", ask = "명단 금요일까지 올려 달라고 함")
+        assertEquals("명단 금요일까지 올려 달라고 함 (체험학습 일정 안내함)", BriefingComposer.replyDetail(short))
+    }
+
     @Test fun 조각은_앞_사람_이름을_이어받음() {
         val segs = DailyDigest.segments(listOf(RoomDay.Part(at(9), at(10), 5, "김선생: 회의 3시 / 장소는 도서실 / 박선생: 알겠습니다")))
         assertEquals(listOf("김선생: 회의 3시", "김선생: 장소는 도서실", "박선생: 알겠습니다"), segs)

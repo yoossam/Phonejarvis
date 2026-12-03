@@ -55,14 +55,7 @@ object RoomDay {
     private fun same(a: String, b: String) = a == b || maxOf(BriefingComposer.overlapPublic(a, b), BriefingComposer.overlapPublic(b, a)) >= 0.6
 
     /** 🙋 줄에 넣는 말 — 요약 화면의 답장할 연락 줄과 같게 */
-    fun replyDetail(r: BriefingComposer.RoomSummary): String = when {
-        // 나에게 한 말만('보낸 사람: 물음') — 예전엔 앞뒤 말과 '(이 방 다른 말 N마디)'까지 통째로 넣어, 하루 정리와 알림창의 🙋 한 줄이
-        // 서너 줄이 되고 큰 방에서는 옆 사람의 상관없는 말이 답할 것에 섞였다. 앞뒤 말은 그 구간의 평소 요약에 있음
-        r.mention -> r.ask.ifEmpty { r.point }
-        r.ask.isNotEmpty() && r.byModel && !r.point.contains(r.ask) -> "${r.ask} (${BriefingComposer.dropName(r.point, r.conv.room)})"
-        !r.byModel && r.ask.isNotEmpty() && r.point.contains(r.ask) -> BriefingComposer.dropName(r.point, r.conv.room)
-        else -> r.ask.ifEmpty { BriefingComposer.dropName(r.point, r.conv.room) }
-    }
+    fun replyDetail(r: BriefingComposer.RoomSummary): String = BriefingComposer.replyDetail(r, daily = true)
 
     /** 묶음 방(👥·💼)의 종류 */
     fun groupKind(conv: BriefingComposer.Conversation) = if (conv.app == BriefingComposer.WORK_TITLE) WORK else GROUP
