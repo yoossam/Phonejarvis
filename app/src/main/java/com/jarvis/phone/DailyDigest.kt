@@ -278,7 +278,7 @@ object DailyDigest {
         if (entries.isNotEmpty()) {
             val t = total(Day(entries, keywordLines(today), "",   // 📌 마감 칸은 없앰(2026-11-25 선생님)
                 today.size, today.sumOf { it.count },
-                today.minOf { it.fromTime }), ReplyLog.all(ctx), now, ask)
+                today.minOf { it.fromTime }, Notice.lines(today)), ReplyLog.all(ctx), now, ask)
             // 💡 쓰면서 쌓인 기록으로 추천(놓치기 싫은 방·건수만 볼 방·꼭 받을 사람) — 권하기만 하고 적용은 눌러서
             val recs = runCatching { ToMe.recommend(ctx, now) }.getOrDefault("")
             db.insertBriefing(Briefing(time = now, fromTime = day, label = LABEL, count = 0, text = t.full + (if (recs.isNotEmpty()) "\n\n$recs" else "") + learnNote))
@@ -297,7 +297,8 @@ object DailyDigest {
     // 원문은 다시 읽지 않는다(폰 AI 작업 공간 4096): 낮 동안 요약하며 쌓은 방별 하루 기록(RoomDay)만 모은다.
 
     data class Day(val entries: List<RoomDay.Entry>, val keywords: List<String>, val taskPart: String,
-                   val briefings: Int, val count: Int, val from: Long = 0L)
+                   val briefings: Int, val count: Int, val from: Long = 0L,
+                   /** 📌 챙길 안내 줄(그날 요약들에서, Notice.lines) */ val notices: List<String> = emptyList())
     /** full: 저장·화면용 전체, short: 알림창용(1층 + 🙋), byAi: 핵심을 AI 가 썼는가 */
     data class Total(val full: String, val short: String, val byAi: Boolean)
 
@@ -500,6 +501,7 @@ object DailyDigest {
         val askBlock = if (askRooms.isEmpty()) "" else "🙋 답할 것 (${askRooms.size})\n" + askLines.joinToString("\n") + "\n\n"
 
         if (d.taskPart.isNotBlank()) body.append(d.taskPart.trim()).append("\n\n")
+        section("${Notice.HEAD} (${d.notices.size})", d.notices)
         section("⭐ 키워드 알림 (${d.keywords.size})", d.keywords)
         groupBlocks.forEach { (h, ls) -> section(h, ls) }
         section("💬 나에게 온 대화 (${meLines.size}곳 · ${meLines.sumOf { it.first.count }}건)",
@@ -523,7 +525,9 @@ object DailyDigest {
         ).joinToString(" · ").ifEmpty { "전체" } + "까지 모두 볼 수 있어요)"
         // 알림창에는 접어 둔 줄(앞선 물음·대화) 없이 사람마다 한 줄만
         val askShort = if (askRooms.isEmpty()) "" else "🙋 답할 것 (${askRooms.size})\n" + askLines.filterNot { it.startsWith(DETAIL) }.joinToString("\n") + "\n\n"
-        val short = (intro + "\n\n" + top + askShort + (if (top.isEmpty() && askBlock.isEmpty()) "오늘은 따로 답할 연락이 없어요.\n\n" else "") + hint).trim()
+        // 📌 챙길 안내는 알림창에도(기한이 있는 기관 안내 — 놓치면 안 되는 것, 2026-12-05)
+        val noticeShort = if (d.notices.isEmpty()) "" else "${Notice.HEAD} (${d.notices.size})\n" + d.notices.joinToString("\n") + "\n\n"
+        val short = (intro + "\n\n" + top + askShort + noticeShort + (if (top.isEmpty() && askBlock.isEmpty() && noticeShort.isEmpty()) "오늘은 따로 답할 연락이 없어요.\n\n" else "") + hint).trim()
         return Total(full, short, usedAi)
     }
 

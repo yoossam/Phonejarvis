@@ -341,6 +341,8 @@ object Briefings {
         val split = splitForAi(ctx, items)
         // ⭐ 키워드 알림: AI 없이 규칙으로 찾아 맨 위에 (놓치지 않게)
         val keywordPart = keywordSection(split.loud, rules.keywords)
+        // 📌 챙길 안내: 대표번호·[Web발신] 으로 와서 업체 알림으로 걸러진 것 중 할 일+날짜가 있는 기관 안내(2026-12-05, AI 없이)
+        val topPart = listOf(Notice.section(items), keywordPart).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
         // 2026-11-23 선생님: 칸을 줄임 — 👪 학부모 전용 칸·📌 오늘·내일 마감 칸은 없앰(학부모는 사람 묶음 하나로, 마감은 변수가 많아 안 함)
         // 👥 사람 묶음(사람별)·💼 지정한 업무·일정 앱(앱별)·나머지(rest, 대화방별) 모두 AI
         val rest = split.rest
@@ -364,7 +366,7 @@ object Briefings {
                 val allowed = near.reply
                 val first = summarizer.summarize(rest, onStatus, allowed, mem, from, onCached = { mem[it.key] = it }, groups = split.groups, maxMillis = FIRST_PASS_MS, focus = focus, before = before, levels = near.levels, mentions = near.mentions, compact = compact, prose = near.pinned, earlier = earlier)
                 if (first.cutRooms > 0 && summarizer.cutByTime) {
-                    val partial = (order(first.groups, keywordPart, first.work, first.people, first.apps) +
+                    val partial = (order(first.groups, topPart, first.work, first.people, first.apps) +
                         "\n\n(⏳ 남은 대화방 ${first.cutRooms}곳은 이어서 정리하고 있어요. 다 되면 이 알림이 바뀌어요)")
                     runCatching { onPartial("$label · 알림 ${items.size}건 (정리 중)", partial, cutoff) }
                     summarizer.summarize(rest, onStatus, allowed, mem, from, onCached = { mem[it.key] = it }, groups = split.groups, maxMillis = SECOND_PASS_MS, focus = focus, before = before, levels = near.levels, mentions = near.mentions, compact = compact, prose = near.pinned, earlier = earlier)
@@ -376,7 +378,7 @@ object Briefings {
         runCatching { upsertSmsTargets(db, ai?.replies.orEmpty()) }
         val now = System.currentTimeMillis()
         val timing = timingLine(now - start, summarizer.stats, PhoneLoad.state(ctx).thermal)
-        val text = ((order(ai?.groups ?: "", keywordPart, ai?.work ?: "", ai?.people ?: "", ai?.apps ?: "") + "\n\n" + Routine.line(split.quiet)).trim()
+        val text = ((order(ai?.groups ?: "", topPart, ai?.work ?: "", ai?.people ?: "", ai?.apps ?: "") + "\n\n" + Routine.line(split.quiet)).trim()
             .ifEmpty { "요약할 알림이 없어요." }) + (if (skipAi != null && rest.isNotEmpty()) "\n\n$skipAi" else "") + "\n\n($timing)"
         // time = 이번 요약이 덮은 마지막 시각 (다음 요약은 이 다음부터)
         db.insertBriefing(Briefing(time = cutoff, fromTime = from, label = label, count = items.size, text = text, uptoId = uptoId))
