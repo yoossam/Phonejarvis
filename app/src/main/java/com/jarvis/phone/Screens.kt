@@ -621,7 +621,11 @@ private fun ReplyDraftsCard(vm: JarvisViewModel) {
                 vm.replyDrafts.forEach { d ->
                     HorizontalDivider()
                     var text by rememberSaveable(d.sender, d.lastTime, d.draft) { mutableStateOf(d.draft) }
-                    Text("${d.sender} · ${timeFmt.format(d.lastTime)}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.asHeading())
+                    // 닫기는 이름 줄 오른쪽에(12-05: 단추 줄 끝 '✓ 끝'은 폰 너비에서 화면 밖으로 밀려 안 보였음)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${d.sender} · ${timeFmt.format(d.lastTime)}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.asHeading().weight(1f))
+                        TextButton(onClick = { vm.doneReply(d) }) { Text("닫기 ✕") }
+                    }
                     Text("“${d.question}”", style = MaterialTheme.typography.bodyMedium, maxLines = 3)
                     if (vm.draftingFor == d.sender) {
                         Text("✏️ 초안 쓰는 중… (처음엔 모델을 불러오느라 30초쯤)", style = MaterialTheme.typography.bodySmall)
@@ -642,10 +646,7 @@ private fun ReplyDraftsCard(vm: JarvisViewModel) {
                                 android.widget.Toast.makeText(ctx, Emoji.strip(msg), android.widget.Toast.LENGTH_LONG).show()
                             }, enabled = text.isNotBlank()) { Text(if (vm.canReplyDirectly(d)) "💬 보내기" else "📋 복사·문자 앱") }
                             OutlinedButton(onClick = { vm.makeDraft(d) }, enabled = vm.hasModel && vm.draftingFor == null && !vm.bgRunning) { Text("다시 쓰기") }
-                            TextButton(onClick = { vm.doneReply(d) }) { Text("✓ 끝") }
                         }
-                    } else {
-                        TextButton(onClick = { vm.doneReply(d) }) { Text("✓ 답장 안 해도 돼요") }
                     }
                 }
             }
