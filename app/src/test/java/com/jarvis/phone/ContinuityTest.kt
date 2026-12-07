@@ -126,4 +126,44 @@ class ContinuityTest {
         assertEquals(PreSummary.READY_DELAY_MIN, PreSummary.delayMin(c))   // 예약은 함 — 울릴 때 조용해졌는지 다시 봄
         assertFalse(PreSummary.blockReason(c.copy(talking = false)) == PreSummary.TALKING)
     }
+
+    // ── ⏸ 때가 다른 이야기는 섞지 않기(2026-12-07 선생님: 여행 예약과 30분 뒤 행정실 불만이 한 문장으로) ──
+    @Test fun 오래_쉬었다_온_말_앞에는_쉰_시간을_표시() = runBlocking {
+        val items = listOf(k("", "아내", "여권번호를 지금 몰라서 항공권 예약은 오늘 못 하겠네 날짜 변경 가능으로 하면 1년 안에 바꿀 수 있대", 0), k("", "아내", "4인 155만원 정도 들어 일본 가서 맛집 투어 하자", 1),
+            k("", "아내", "행정실이 컵과일 처리를 이상하게 해서 너무 화나", 22), k("", "아내", "교육과정 위원회에서 예산 이야기도 나왔어", 23))
+        var prompt = ""
+        BriefingComposer.compose(items, ask = { prompt = it; "요점: 여행 예약은 미룸 · 행정실 처리에 화남\n요청: 없음" })
+        val body = prompt.substringAfter("---").substringBefore("---")
+        assertTrue(prompt, "(21분 뒤)\n" in body && body.indexOf("(21분 뒤)") in body.indexOf("155만원")..body.indexOf("행정실"))   // 앞 말이 끝난 1분부터 22분까지
+    }
+
+    @Test fun 오래_쉬었다_온_덩어리는_따로_요약해_시각을_붙여_잇는다() = runBlocking {
+        val trip = (0 until 30).map { k("", "아내", "여행 이야기 ${it}번째 — 일본 항공권과 숙소를 알아보는 중이야", it) }
+        val office = (0 until 12).map { k("", "아내", "행정실 이야기 ${it}번째 — 컵과일 처리 방식이 이상해서 화가 나", 55 + it) }
+        val prompts = mutableListOf<String>()
+        BriefingComposer.chunkByChars = false   // 30개씩 나누는 기본값으로(다른 시험이 바꿔 둘 수 있음)
+        val r = BriefingComposer.compose(trip + office, ask = { q -> prompts += q
+            if ("행정실 이야기" in q.substringAfter("---")) "요점: 행정실 컵과일 처리 방식에 화가 남\n요청: 없음" else "요점: 일본 여행 항공권과 숙소를 알아봄\n요청: 없음" })
+        assertEquals(2, prompts.size)
+        assertFalse(prompts[1], "앞서 이렇게 정리했어" in prompts[1] || "여행 이야기" in prompts[1])   // 합치라고 하지 않고 새 말만
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA)
+        val point = r.rooms.single().point
+        assertEquals("${fmt.format(trip.first().time)} 일본 여행 항공권과 숙소를 알아봄 · ${fmt.format(office.first().time)} 행정실 컵과일 처리 방식에 화가 남", point)
+    }
+
+    @Test fun 오래_쉬었어도_앞_물음에_답하거나_같은_일이면_이어진_대화() {
+        val conv = BriefingComposer.Conversation("카카오톡", "아내", listOf(k("", "아내", "토요일 저녁에 외식할까?", 0), k("", "아내", "네 그럼 7시에 보자", 40)))
+        assertFalse(BriefingComposer.apart(conv, conv.items.drop(1), conv.items[0].time))   // 물음 뒤 답
+        val c2 = BriefingComposer.Conversation("카카오톡", "아내", listOf(k("", "아내", "일본 여행 항공권 가격을 알아봤어", 0), k("", "아내", "일본 여행 항공권 가격이 또 올랐네", 40)))
+        assertFalse(BriefingComposer.apart(c2, c2.items.drop(1), c2.items[0].time))           // 같은 일
+        val c3 = BriefingComposer.Conversation("카카오톡", "아내", listOf(k("", "아내", "지담이는 그걸로 꼬셔야겠다", 0), k("", "아내", "행정실 처리 방식이 너무 이상해", 21)))
+        assertTrue(BriefingComposer.apart(c3, c3.items.drop(1), c3.items[0].time))            // 다른 이야기
+    }
+
+    @Test fun 이야기_묶음은_세_개까지_오래된_것부터_뺀다() {
+        val t = base
+        val joined = BriefingComposer.joinTopics("09:00 가 · 09:30 나 · 10:00 다", null, "라", t)
+        assertEquals(3, joined.split(" · ").size)
+        assertTrue(joined, joined.startsWith("09:30 나") && joined.endsWith(" 라"))
+    }
 }

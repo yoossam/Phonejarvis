@@ -396,12 +396,52 @@ object BriefingComposer {
         // 'ㅋㅋ'·'네 알겠습니다' 같은 말은 빼고(모두 그런 말이면 그대로) — 넣는 글이 줄어 빠르고, 모델이 잡담을 요점으로 삼지 않음
         // 한 사람이 잇따라 보낸 짧은 말은 한 줄로(turns) — 카톡의 토막 말이 한 덩어리가 되어 뜻이 이어짐(2026-11-24)
         val meaningful = turns(conv, conv.items.filterNot { isFiller(it.text) }.ifEmpty { conv.items })
+        val used = ArrayDeque<NotiItem>()
         for (n in meaningful.asReversed()) {
             val line = lineOf(conv, n)
             if (size + line.length > roomChars && picked.isNotEmpty()) break
-            picked.addFirst(line); size += line.length + 1
+            picked.addFirst(line); used.addFirst(n); size += line.length + 1
         }
-        return picked.joinToString("\n")
+        // ⏸ 오래 쉬었다 이어진 자리에 '(21분 뒤)' — 때가 다른 이야기를 AI 가 한 이야기로 엮지 않게(2026-12-07 선생님:
+        // 10:27 여행 예약 이야기와 10:55 행정실 불만이 '여행 예산 문제로 화가 난 상황'으로 섞임)
+        return picked.mapIndexed { i, line ->
+            // 쉰 시간 = 앞 줄이 끝난 뒤 처음 온 말(맞장구 포함)까지 — 이어 보낸 토막은 한 줄로 묶여 시각이 마지막 토막이라 그 줄로 재면 틀림
+            val gap = if (i == 0) 0L else (conv.items.firstOrNull { it.time > used[i - 1].time }?.time ?: used[i].time) - used[i - 1].time
+            if (gap >= TOPIC_GAP_MS) "(${gapLabel(gap)} 뒤)\n$line" else line
+        }.joinToString("\n")
+    }
+
+    /** 이만큼 넘게 쉬었다 온 말은 다른 때의 이야기 — 요약에서 앞 이야기와 한 문장으로 엮지 않음(2026-12-07) */
+    const val TOPIC_GAP_MS = 15 * 60_000L
+    /** 이야기 묶음(…·…)을 이만큼까지만 — 넘으면 오래된 것부터 뺌 */
+    const val MAX_TOPICS = 3
+    fun gapLabel(ms: Long): String = (ms / 60_000).let { m -> if (m < 60) "${m}분" else if (m % 60 == 0L) "${m / 60}시간" else "${m / 60}시간 ${m % 60}분" }
+
+    /**
+     * 앞 덩어리 뒤 [TOPIC_GAP_MS] 넘게 쉬었다 온 [chunk] 가 다른 이야기인가 — 쉬었어도 앞 말이 물음·부탁이었거나, 새 말이 답처럼
+     * 시작하거나('네 그날로 할게요'), 같은 일 이야기(두 글자 조각이 35% 넘게 겹침)면 이어진 대화로 보고 지금처럼 합쳐 정리
+     */
+    fun apart(conv: Conversation, chunk: List<NotiItem>, lastAt: Long?): Boolean {
+        if (lastAt == null || chunk.isEmpty() || chunk.first().time - lastAt < TOPIC_GAP_MS) return false
+        val before = conv.items.filter { it.time <= lastAt && !isFiller(it.text) }.takeLast(CONTEXT_TURNS)
+        val first = chunk.firstOrNull { !isFiller(it.text) } ?: return false
+        if (before.isEmpty()) return false
+        val now = chunk.joinToString(" ") { it.text }
+        val prevText = before.joinToString(" ") { it.text }
+        return !(replyLike(first.text) || asksSomething(before.last().text) || overlap(prevText, now) >= 0.35)
+    }
+
+    private val TOPIC_TIME = Regex("^\\d{1,2}:\\d{2} ")
+    /**
+     * 따로 요약한 앞 이야기와 새 이야기를 앱이 잇는다(AI 에 합치라고 하지 않음 — 2026-12-07): 이야기마다 시작 시각을 앞에,
+     * '·' 로 나눠 [MAX_TOPICS]개까지(오래된 것부터 뺌). 앞 요약에 이미 시각이 붙어 있으면 그대로, 없으면 [prevStart] 로 붙임
+     */
+    fun joinTopics(prevPoint: String, prevStart: Long?, newPoint: String, newStart: Long): String {
+        val fmt = SimpleDateFormat("HH:mm", Locale.KOREA)
+        val old = prevPoint.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+            .mapIndexed { i, t -> if (i == 0 && prevStart != null && !TOPIC_TIME.containsMatchIn(t)) "${fmt.format(prevStart)} $t" else t }
+        val fresh = newPoint.trim().takeIf { it.isNotEmpty() }?.let { "${fmt.format(newStart)} $it" }
+        return (old + listOfNotNull(fresh)).takeLast(MAX_TOPICS).joinToString(" · ")
     }
 
     fun isFiller(text: String): Boolean = text.replace('\n', ' ').trim().let { t ->
@@ -414,6 +454,7 @@ object BriefingComposer {
 
     private const val RULES = """
 요점: 가장 중요한 내용을 40자 안쪽 한 문장으로. 메시지를 하나씩 옮기지 말고 종합해. 날짜·시간·장소·숫자는 메시지 그대로.
+때: '(21분 뒤)' 줄 앞뒤는 다른 때 한 말이야. 이야기가 다르면 요점을 이야기마다 짧게 '·'로 나눠 써(2개까지). 한 이야기의 감정·까닭을 다른 이야기에 붙이지 마.
 요청: 사용자에게 해 달라거나 묻거나 허락을 구하는 것(…해 주세요, …해도 될까요, …줄래?)을 구체적으로(무엇을, 언제까지). 단톡방이면 '이름: 부탁' 꼴로 사람마다 따로 써. 여러 개면 오늘·내일처럼 급한 것부터 3개까지 쉼표로. 없으면 없음.
 사람: 줄 앞의 이름이 그 말을 한 사람이야. 한 사람의 말을 다른 사람이 한 것처럼 쓰지 마.
 단톡방에서 '각 반', '모두', '선생님들'에게 하는 부탁과 '너'에게 하는 부탁도 사용자에게 하는 요청이다.
@@ -1016,6 +1057,9 @@ object BriefingComposer {
                 rooms += done.copy(conv = conv)
                 continue
             }
+            // ⏸ 앞 덩어리의 마지막 말 시각·지금 이야기의 첫 말 시각(미리 요약해 둔 것이면 첫 시각은 모름)
+            var lastAt: Long? = c?.upTo
+            var topicStart: Long? = if (c == null) fresh.firstOrNull()?.time else null
             for (chunk in chunksOf(conv, fresh)) {
                 if (cut == null) cut = stopReason()
                 if (cut != null) break
@@ -1023,17 +1067,29 @@ object BriefingComposer {
                 onStatus("요약 중… $asked/$total")
                 val part = Conversation(conv.app, conv.room, chunk)
                 val p = prev
+                // ⏸ 앞 덩어리 뒤 오래 쉬었다 온 말이면 다른 때의 이야기 — AI 에 합치라고 하지 않고 새 말만 따로 요약해 앱이 '·'로 잇는다
+                // (2026-12-07 선생님: 여행 예약 이야기와 30분 뒤 행정실 불만이 한 문장으로 섞임)
+                val apart = p != null && apart(conv, chunk, lastAt)
                 // 🧵 꼬리 겹치기: 이어서 정리할 때는 바로 앞 말 차례를 참고로(요약 두 줄만으로는 '네 그때로 할게요'의 '그때'를 모름)
-                val tail = if (p == null) emptyList() else tailBefore(conv, chunk.first())
-                val q = if (p == null) prompt(part, context, earlierText) else updatePrompt(part, p, covered, tail.map { contextLine(conv, it, chunk.first().time) })
+                val tail = if (p == null || apart) emptyList() else tailBefore(conv, chunk.first())
+                val q = if (p == null || apart) prompt(part, context, earlierText) else updatePrompt(part, p, covered, tail.map { contextLine(conv, it, chunk.first().time) })
                 // 참고로 준 말의 숫자(7시·금요일 3교시)는 요약에 써도 지어낸 것이 아님
                 val src = (chunk.map { it.text } + tail.map { it.text } + contextSrc + earlierText).joinToString(" ")
-                var got = parse(part, ask(q), p, src)
+                val base = if (apart) null else p
+                var got = parse(part, ask(q), base, src)
                 // 원문에 없는 숫자를 써서 버렸으면 한 번 더 — 숫자는 그대로 옮기라고 덧붙여(2026-11-23, 원문으로 떨어지는 일 줄이기)
                 if (got.fellBack && (cut ?: stopReason()) == null) {
                     asked++
-                    got = parse(part, ask(q + "\n주의: 날짜·시간·숫자는 메시지에 쓰인 그대로 옮겨. 메시지에 없는 숫자는 쓰지 마."), p, src)
+                    got = parse(part, ask(q + "\n주의: 날짜·시간·숫자는 메시지에 쓰인 그대로 옮겨. 메시지에 없는 숫자는 쓰지 마."), base, src)
                 }
+                if (apart && p != null) {
+                    val oneToOne = conv.items.all { it.room.isEmpty() }
+                    val asks = rankAsks(splitAsks(got.ask) + splitAsks(p.ask), limit = if (oneToOne) MAX_ASKS else MAX_GROUP_ASKS)
+                    got = got.copy(point = joinTopics(p.point, topicStart, got.point, chunk.first().time),
+                        ask = asks.joinToString(", "), needReply = got.needReply || p.needReply)
+                    topicStart = chunk.first().time
+                }
+                lastAt = chunk.last().time
                 prev = got
                 covered += chunk.size
                 onCached(Cached(keyOf(conv), since, chunk.last().time, covered, prev.point, prev.ask, prev.needReply))
