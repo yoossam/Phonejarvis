@@ -169,4 +169,20 @@ class SummaryPolishTest {
         assertTrue(r.work, "모두모임 (내일 오전 9:00), 진남초 모두모임 (내일 오후 3:00)" in r.work)
         assertFalse(r.work, "언급" in r.work)
     }
+
+    // 2026-12-08 선생님 화면: 답할 것에 같은 말 두 번 · 따옴표 안의 '/ ' · '?>' 꼬리 · 문장 가운데서 잘린 요약
+    @Test fun 긴_물음은_요약과_겹치면_요약만() {
+        val ask = "샘 그리고 제가 얼핏 명단에서 본 것 같은데 김철수 선생님이 과학과 회원인지 물음"
+        assertTrue(BriefingComposer.askRepeats(ask, "시간 조율을 부탁함·김철수 선생님의 과학과 회원 여부를 확인해 달라고 함"))
+        assertFalse(BriefingComposer.askRepeats("김부장: 학예회 명단 금요일까지 올려 달라고 함", "학예회 명단을 금요일까지 올리기로 함"))
+    }
+    @Test fun 물음을_뗄_때_구분_기호와_꼬리_글자는_뗀다() {
+        assertEquals("\"철수형은 왜 참여 안함?\"라고 물음", BriefingComposer.quotedAsk("ㅋㅋㅋ / 철수형은 왜 참여 안함?"))
+        assertEquals("\"올해는 어떻게 했어?\"라고 물음", BriefingComposer.quotedAsk("올해는 어떻게 했어?>"))
+        assertEquals("화요일이에요. 데리고오면 좋죠", BriefingComposer.tidy("화요일이에요. 데리고오면 좋죠 ㄹ"))
+    }
+    @Test fun 넘치는_요약은_문장_끝에서_자른다() {
+        val s = "교감 승진 이야기를 농담으로 나눔. 예상 수요량과 신청자 유무를 확인하고 전국 공문 발송을 제안함. 김희엽 선생님이 다음 주에 다시"
+        assertEquals("교감 승진 이야기를 농담으로 나눔. 예상 수요량과 신청자 유무를 확인하고 전국 공문 발송을 제안함.", BriefingComposer.clipSentence(s, 70))
+    }
 }

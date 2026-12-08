@@ -61,6 +61,9 @@ object BriefingComposer {
     // 기업 알림톡: 이 말이 하나라도 있으면 기업 알림
     private val BUSINESS_STRONG = Regex("(\\[Web발신]|\\(광고\\)|고객님|회원님|수신거부|채널 ?추가|인증번호|이용해 주셔서|발송되었습니다|접수되었습니다)")
     // 흔한 말이라 두 가지 이상 함께 나와야 기업 알림(학부모가 '체험학습비 결제'라고 써도 사람 메시지로)
+    // 해외에서 온 자동 문자: '[국제발신]' 머리 + 한글이 없거나 주소·code 가 든 글(해외에 있는 지인이 우리말로 보낸 문자는 사람 메시지로 둠) — 2026-12-08
+    private val ABROAD = Regex("\\[(국제|국외)발신]")
+    fun isAbroadAuto(text: String): Boolean = ABROAD.containsMatchIn(text) && ABROAD.replace(text, "").let { t -> t.none { it in '가'..'힣' } || Regex("(?i)https?://|\\bcode\\b").containsMatchIn(t) }
     private val BUSINESS_WEAK = listOf("주문", "배송", "결제", "승인", "포인트", "쿠폰", "예약번호", "운송장", "도착 예정", "출고")
 
     /** 봇·서버 알림(텔레그램 봇 등) — 요약에서 빼고 건수만(정기·자동 알림 줄) */
@@ -76,7 +79,7 @@ object BriefingComposer {
         // 이름으로 오는 업체(토스·OO은행·뱅크샐러드·Google …) 1:1 메시지도 사람이 아님 — 앱 알림 건수로
         if (n.room.isEmpty() && AdFilter.isBusinessName(sender)) return true
         // 1:1 로 온 기업 알림톡(배송·결제·예약)은 앱 알림으로. 단톡방은 사람 말 속 낱말일 수 있어 보지 않는다
-        return n.room.isEmpty() && (BUSINESS_STRONG.containsMatchIn(n.text) || BUSINESS_WEAK.count { it in n.text } >= 2)
+        return n.room.isEmpty() && (BUSINESS_STRONG.containsMatchIn(n.text) || isAbroadAuto(n.text) || BUSINESS_WEAK.count { it in n.text } >= 2)
     }
 
     /** 광고·같은 알림 거르고 대화방별로 묶기(최근 방부터) */
@@ -571,10 +574,16 @@ object BriefingComposer {
         return sentence.trim().replace(GREETING, "").trim().ifEmpty { sentence.trim() }
     }
     private val SENT = Regex("(?<=[?？.!])\\s+")
+    /** 문장 끝 또는 메시지를 이어 붙인 ' / ' 에서 나눔 — 물음만 뗄 때('"/ 구영형은 왜…?"' 처럼 구분 기호가 따라오던 것, 2026-12-08) */
+    private val SENT_OR_JOIN = Regex("(?<=[?？.!])\\s+|\\s+/\\s+")
+    private val NOISE_HEAD = Regex("^[/·\\-\\s]+")
+    private val NOISE_TAIL = Regex("(?<=[?？!.])[>)\\]}<]+$|\\s+[ㄱ-ㅎㅏ-ㅣ]$")
+    /** 앞머리 구분 기호와 꼬리의 잘못 눌린 글자('…했어?>', '…좋죠 ㄹ')를 뗌 */
+    fun trimNoise(s: String): String = s.trim().replace(NOISE_HEAD, "").replace(NOISE_TAIL, "").trim()
     /** 여러 문장이면 문장마다 */
     fun condenseAll(text: String): String = text.split(SENT).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ") { condense(it) }
     /** 요청 칸에 넣을 말: 물음·부탁이 든 마지막 문장을 짧게 */
-    fun askSentence(text: String): String = text.replace('\n', ' ').split(SENT).map { it.trim() }
+    fun askSentence(text: String): String = text.replace('\n', ' ').split(SENT_OR_JOIN).map { trimNoise(it) }.filter { it.isNotEmpty() }
         .lastOrNull { QUESTION.containsMatchIn(it) }?.let(::condense) ?: condenseAll(text.replace('\n', ' ').trim())
 
     /**
@@ -583,7 +592,7 @@ object BriefingComposer {
      */
     fun quotedAsk(text: String): String {
         val one = text.replace('\n', ' ').trim()
-        val s = one.split(SENT).map { it.trim() }.lastOrNull { QUESTION.containsMatchIn(it) } ?: one
+        val s = one.split(SENT_OR_JOIN).map { trimNoise(it) }.filter { it.isNotEmpty() }.lastOrNull { QUESTION.containsMatchIn(it) } ?: trimNoise(one)
         val c = condense(s)
         if (c != s.trim()) return c
         val q = s.trim().trimEnd('.')
@@ -657,11 +666,13 @@ object BriefingComposer {
             else -> r.ask.ifEmpty { point }
         }
     }
+    const val SHORT_ASK_MAX = 25
     private val SHORT_ASK = Regex("(함|물음|요청|부탁)\\.?$")
     /** 물음이 요약의 되풀이인가: 원문 그대로(따옴표·줄이지 못한 말)이고 두 글자 조각이 20% 넘게 겹칠 때 */
     fun askRepeats(ask: String, point: String): Boolean {
         val a = ask.trim()
-        if (!a.startsWith("\"") && SHORT_ASK.containsMatchIn(a)) return false
+        // 짧게 줄인 부탁만 그대로 둠 — 끝말만 '…인지 물음'으로 바뀐 긴 원문(2026-12-08: 40자 물음 뒤에 같은 내용의 요약이 괄호로)은 겹침을 봄
+        if (!a.startsWith("\"") && SHORT_ASK.containsMatchIn(a) && a.substringAfter(": ").length <= SHORT_ASK_MAX) return false
         val body = a.removePrefix("\"").replace(Regex("\"(라고 (함|물음))?\\.?$"), "")
         return maxOf(overlap(body, point), overlap(point, body)) >= 0.2
     }
@@ -735,7 +746,7 @@ object BriefingComposer {
         Regex("동영상을 보냈습니다\\.?") to "(동영상)",
         Regex("이모티콘을 보냈습니다\\.?") to "(이모티콘)",
     )
-    fun tidy(s: String): String = SYSTEM_MSG.fold(s) { acc, (re, to) -> re.replace(acc, to) }.replace(Regex("\\s{2,}"), " ").trim()
+    fun tidy(s: String): String = SYSTEM_MSG.fold(s) { acc, (re, to) -> re.replace(acc, to) }.replace(Regex("\\s{2,}"), " ").trim().replace(NOISE_TAIL, "")
 
     /** 요약 글에서 '지시·명령·통보'를 '…라고 함'·'부탁'·'알림'으로 */
     fun soften(s: String): String = STIFF.fold(s) { acc, (re, to) -> re.replace(acc, to) }
@@ -805,6 +816,13 @@ object BriefingComposer {
      * [max] 자로 줄이기 — 낱말 가운데서 자르지 않고 '…'(2026-11-24: '…(d39140c) [.' 처럼 '[링크]' 가운데서 잘려 괄호만 남던 것).
      * 띄어 쓴 자리에서 자르고, 끝에 남은 여는 괄호·기호는 뗌
      */
+    /** 넘치면 문장 끝에서 자름('…제안. 김희엽…' 처럼 다음 문장 첫머리만 남던 것, 2026-12-08). 앞쪽 절반 안에 문장 끝이 없으면 [clip] */
+    fun clipSentence(s: String, max: Int): String {
+        if (s.length <= max) return s
+        val end = Regex("[.!?？]\\s").findAll(s.take(max + 1)).lastOrNull()?.range?.first
+        return if (end != null && end >= max / 2) s.take(end + 1) else clip(s, max)
+    }
+
     fun clip(s: String, max: Int): String {
         if (s.length <= max) return s
         val cut = s.take(max).let { t -> t.lastIndexOf(' ').takeIf { it >= max / 2 }?.let { t.take(it) } ?: t }

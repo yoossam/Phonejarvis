@@ -94,4 +94,13 @@ class CollectorRulesTest {
         org.junit.Assert.assertNotEquals(c.dedupeKey("k", "방", "민수", "네", noon, 1000L), c.dedupeKey("k", "방", "민수", "네", noon, 2000L))
         org.junit.Assert.assertEquals(c.dedupeKey("k", "방", "민수", "네", noon, 1000L), c.dedupeKey("k", "방", "민수", "네", noon + day, 1000L))
     }
+
+    // 2026-12-08: 영어 인증 문자가 나에게 온 대화에 들어감
+    @Test fun 영어_인증_문자도_남기지_않는다() {
+        assertTrue(NotificationCollectorService.isSecretCode("[국제발신] sample-app verification code: 123456"))
+        assertTrue(NotificationCollectorService.isSecretCode("482913 is your login code"))
+        assertFalse(NotificationCollectorService.isSecretCode("code review 2026 일정 공유드려요"))
+        assertTrue(BriefingComposer.isAbroadAuto("[국제발신] Your parcel is waiting http://x.example"))
+        assertFalse(BriefingComposer.isAbroadAuto("[국제발신] 선생님 저 잘 도착했어요"))
+    }
 }

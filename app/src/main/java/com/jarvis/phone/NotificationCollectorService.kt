@@ -320,7 +320,7 @@ class NotificationCollectorService : NotificationListenerService() {
         /** '비밀번호는 qwerasdf'·'비밀번호: abcd'처럼 숫자가 없어도 바로 뒤에 영문·숫자 값이 오면 */
         private val SECRET_ASSIGN = Regex("""(보안\s?코드|비밀\s?번호|패스워드)\s?(는|은|:|=)\s?\[?[A-Za-z0-9!@#$%^&*]{4,}""")
         /** 인증번호·일회용 비밀번호처럼 남기면 안 되는 알림인지 */
-        fun isSecretCode(t: String): Boolean = SECRET_WORDS.any { it in t } || OTP.containsMatchIn(t) || SECRET_VALUE.containsMatchIn(t) ||
+        fun isSecretCode(t: String): Boolean = SECRET_WORDS.any { it in t } || OTP.containsMatchIn(t) || OTP_EN.containsMatchIn(t) || SECRET_VALUE.containsMatchIn(t) ||
             SECRET_ISSUED.containsMatchIn(t) || SECRET_ASSIGN.containsMatchIn(t)
 
         /**
@@ -343,6 +343,10 @@ class NotificationCollectorService : NotificationListenerService() {
          * 전화번호 조각(앞뒤 -)·금액(뒤에 원·,)·더 긴 숫자의 일부는 인증번호가 아님.
          */
         private val OTP = Regex("""(인증|본인\s?확인|확인\s?(번호|코드))[^\n]{0,12}?(?<![\d,.-])\d{4,8}(?![\d,.-]|\s?원)""")
+
+        /** 영어 인증 문자(2026-12-08 선생님 화면: '[국제발신] … verification code: 123456' 이 나에게 온 대화에) — 낱말 뒤나 앞의 4~8자리 */
+        private const val CODE_EN = """((verification|security|login|sign-?in|authentication|confirmation|one-?time)\s?(code|password|pin)|\botp\b|passcode)"""
+        private val OTP_EN = Regex("(?i)$CODE_EN[^\\n]{0,30}?(?<![\\d,.-])\\d{4,8}(?![\\d,.-])|(?i)(?<![\\d,.-])\\d{4,8}(?![\\d,.-])[^\\n]{0,25}?$CODE_EN")
 
         /** 시스템 잡음성 알림. 필요하면 추가하세요. */
         val IGNORED_PACKAGES = setOf(

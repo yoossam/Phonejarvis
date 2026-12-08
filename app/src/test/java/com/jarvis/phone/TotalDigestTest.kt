@@ -144,7 +144,7 @@ class TotalDigestTest {
         val asked = mutableListOf<String>()
         val t = DailyDigest.total(day500(), emptyMap(), at(22)) { p ->
             asked += p
-            if ("한 줄(60자" in p) "1시 모임, 장소는 강당0"
+            if ("정리한 글만 답해" in p) "1시 모임, 장소는 강당0"
             else "✨ 오늘의 핵심:\n- 큰방1: 1시 모임\n- 큰방2: 99시 모임\n- 학교종이: 설문지 배포\n📅 내일 챙길 것:\n- 없음"
         }
         assertTrue(t.byAi)

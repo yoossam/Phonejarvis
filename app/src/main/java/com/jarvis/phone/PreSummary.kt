@@ -92,6 +92,9 @@ object PreSummary {
     fun screenOn(ctx: Context) = runCatching { ctx.getSystemService(PowerManager::class.java).isInteractive }.getOrDefault(true)
 
     fun check(ctx: Context): Check {
+        // 싼 조건부터(2026-12-08): 모델 없음·다른 요약 중·따뜻함·절전·배터리로 어차피 못 하면 밀린 알림을 읽지 않는다 — 가장 아껴야 할 때 1분마다 DB·규칙을 돌리던 것
+        val early = Check(MIN_CHARS, PhoneLoad.state(ctx), false, BriefingService.active, Summarizer.get(ctx).hasModel())
+        if (blockReason(early) != null) return early.copy(screenOn = screenOn(ctx))
         val db = NotificationDb.get(ctx)
         val from = Briefings.pendingFrom(db)
         val rules = AppFilter.rules(ctx)

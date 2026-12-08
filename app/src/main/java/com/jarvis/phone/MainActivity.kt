@@ -1105,14 +1105,12 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
             val rules = AppFilter.rules(ctx)
             val items = db.today().filter { rules.allows(it) }
             val names = Students.names(ctx)
-            val parents = if (People.isVisible(ctx, "parents")) ParentAdvisor.contacts(ctx, items) else emptyList()
             val book = People.customBook(ctx)
             val people = items.filter(BriefingComposer::isPerson).filter { it.room.isEmpty() }   // 메시지 앱의 사람 연락만(카카오페이 송금 알림 등은 빼고), 단톡방 말은 그 방에(2026-11-24)
                 .mapNotNull { n -> People.find(book, n, bodyToo = false)?.let { (g, name) -> Triple(g, name, n) } }   // 그 사람이 보낸 것만(내용에 이름만 나온 건 빼고)
                 .groupBy { it.first.id }.map { (_, l) -> l.first().first to l.map { it.second to it.third } }
             // 학생별 기록 채우기 (📌 할 일 자동 등록은 2026-11-23 에 없앰 — 직접 넣은 할 일만)
             items.forEach { runCatching { Students.log(ctx, names, it) } }
-            val taskList = db.tasks()
             val counts = db.studentCounts()
             val done = ParentAdvisor.handled(ctx)
             // 아직 요약하지 않은 새 알림 수 ("지금 정리하기" 버튼)
@@ -1120,9 +1118,9 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
             val pendingList = Briefings.pendingItems(db).filter { rules.allows(it) }   // 어제 저녁 요약 뒤에 온 것도(오늘 0시로 자르지 않음)
             val pending = pendingList.size
             withContext(Dispatchers.Main) {
-                parentContacts = parents; handledKeys = done; pendingCount = pending; pendingItems = pendingList
+                handledKeys = done; pendingCount = pending; pendingItems = pendingList
                 peopleToday = people; reloadGroups()
-                tasks = taskList; students = names; studentCounts = counts
+                students = names; studentCounts = counts
             }
             val last = db.lastBriefing()
             val all = db.briefings()

@@ -309,7 +309,8 @@ object DailyDigest {
     const val PICK_DEADLINE_MS = 4 * 60_000L
     const val MAX_OTHER_NAMES = 12     // 하루 정리의 '그 밖의 방' 이름(건수 많은 순) — 30곳이면 그 줄만 500자
     /** 핵심 칸을 쓰는 최소 재료 줄 — 이 이하는 아래 칸이 곧 전부라 핵심이 되풀이일 뿐 */
-    const val CORE_MIN_LINES = 5
+    const val CORE_MIN_LINES = 8    // 이보다 많아야 핵심을 씀 — 8줄에서 5줄을 고르면 아래 칸을 그대로 옮길 뿐(2026-12-08 선생님 화면)
+    const val BIG_ROOM = 30         // 이보다 많이 온 방은 한 줄 대신 두 문장까지(59건을 60자에 넣으려다 넘쳐 잘림)
     private const val CORE_TOKENS = 2000   // 핵심 질문에 넣는 줄의 토큰 어림 상한(폰 작업 공간 4096)
 
     /** 그날 요약들의 ⭐ 키워드 줄(같은 줄은 한 번, 최근 것부터 10개) */
@@ -344,16 +345,16 @@ object DailyDigest {
         "약속·결정·날짜·시간·장소·부탁이 든 줄을 먼저, 맞장구·감탄은 고르지 마.\n예시: 2, 5"
 
     /** 한 방의 하루를 한 줄로 — [talk] 는 대화방(여럿이 말할 수 있음), 아니면 한 사람(이름은 줄 앞에 이미 있음) */
-    fun sumPrompt(room: String, talk: Boolean, segs: List<String>): String =
+    fun sumPrompt(room: String, talk: Boolean, segs: List<String>, big: Boolean = false): String =
         "너는 교사인 사용자의 비서야. '$room'에서 오늘 온 말들이야.\n" + segs.joinToString("\n") { "- $it" } + "\n" +
-        "이 말들을 한 줄(60자 안쪽)로 정리해. 약속·결정·날짜·시간·장소·금액·부탁은 그대로 옮기고, 맞장구·감탄·인사는 빼. 줄에 없는 내용·감정은 쓰지 마. " +
+        (if (big) "이 말들을 이야기 주제 두세 가지로 묶어 두 문장(100자 안쪽)으로 정리해. 말투를 옮기지 말고 무슨 이야기였는지 써. 약속" else "이 말들을 한 줄(60자 안쪽)로 정리해. 약속") + "·결정·날짜·시간·장소·금액·부탁은 그대로 옮기고, 맞장구·감탄·인사는 빼. 줄에 없는 내용·감정은 쓰지 마. " +
         (if (talk) "여럿이 말했으면 누가 한 말인지 이름을 붙여. " else "말한 사람 이름은 쓰지 마(이미 앞에 있음). ") +
-        "정리한 한 줄만 답해."
+        "정리한 글만 답해."
 
     /** AI 정리 한 줄 → 다듬은 글. 비었거나 원문에 없는 숫자가 들면 null(조각으로) */
-    fun parseSum(reply: String, source: String): String? = reply.replace("*", "").lines().map { it.trim().removePrefix("-").trim() }
+    fun parseSum(reply: String, source: String, max: Int = 90): String? = reply.replace("*", "").lines().map { it.trim().removePrefix("-").trim() }
         .firstOrNull { it.isNotEmpty() }?.removePrefix("정리:")?.trim()
-        ?.let { BriefingComposer.clip(BriefingComposer.soften(BriefingComposer.tidy(it)), 90) }
+        ?.let { BriefingComposer.clipSentence(BriefingComposer.soften(BriefingComposer.tidy(it)), max) }
         ?.takeIf { it.length >= 4 && BriefingComposer.grounded(it, source) }
 
     /** AI 답 → 고른 번호(시간 순서). 못 읽으면 null(규칙으로) */
@@ -418,7 +419,8 @@ object DailyDigest {
             for (e in needSum.take(MAX_PICK_ROOMS)) {
                 if (System.currentTimeMillis() > until) break
                 val segs = segsOf[e.key]!!.takeLast(30)
-                runCatching { parseSum(ask(sumPrompt(e.room, e.kind == RoomDay.TALK, segs)), segs.joinToString(" ")) }.getOrNull()?.let { sums[e.key] = it; usedAi = true }
+                val big = e.count >= BIG_ROOM
+                runCatching { parseSum(ask(sumPrompt(e.room, e.kind == RoomDay.TALK, segs, big)), segs.joinToString(" "), if (big) 140 else 90) }.getOrNull()?.let { sums[e.key] = it; usedAi = true }
             }
         }
         fun line(e: RoomDay.Entry): String? {
@@ -481,9 +483,11 @@ object DailyDigest {
         var core: Pair<List<String>, List<String>>? = null
         if (ask != null) {
             // 핵심은 🙋 와 겹치지 않게 — 답할 것은 바로 아래 칸에 있으니, 그 밖의 오늘 일만(2026-11-26: 핵심 5줄이 답할 것을 되풀이하던 것)
+            // 한 건뿐이고 날짜·물음·부탁이 없는 말('(링크) / 지도안', '화요일이에요…')은 핵심 재료에서 뺌 — 아래 칸에는 그대로 있음
+            fun worth(e: RoomDay.Entry, l: String) = e.count >= 2 || KEEP.containsMatchIn(l)
             val material = coreMaterial(d.keywords.map { "[키워드] " + it.removePrefix("- ") },
                 groupBlocks.flatMap { (h, ls) -> ls.filter { it.startsWith("- ") && !it.startsWith("- 그 밖에") }.map { "[${h.substringBefore(" (")}] " + it.removePrefix("- ") } },
-                meLines.map { (e, l) -> "[대화] ${e.room} (${e.count}건): $l" })
+                meLines.filter { (e, l) -> worth(e, l) }.map { (e, l) -> "[대화] ${e.room} (${e.count}건): $l" })
             // 재료가 몇 줄뿐이면 핵심을 쓰지 않는다 — 아래 칸에 이미 다 있어 같은 말이 두 번(2026-11-30 선생님 화면: 핵심 5줄 = 지인 연락·나에게 온 대화 그대로). AI 한 번도 아낌
             if (material.size > CORE_MIN_LINES) core = runCatching { parseCore(ask(corePrompt(material)), material.joinToString(" ")) }.getOrNull()
             if (core != null) usedAi = true

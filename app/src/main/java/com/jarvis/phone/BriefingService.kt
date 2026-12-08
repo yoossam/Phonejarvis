@@ -384,6 +384,7 @@ object Briefings {
         db.insertBriefing(Briefing(time = cutoff, fromTime = from, label = label, count = items.size, text = text, uptoId = uptoId))
         // 🗓 방별 하루 기록 — 하루 정리가 그날 모든 방을 모으는 재료(요약 글을 다시 읽지 않음)
         runCatching { db.addRoomDays(SummarySchedule.startOfDay(cutoff), roomDays(ai, split, from, near)) }
+            .onFailure { AutoLog.add(ctx, "방별 하루 기록", "저장 실패: ${it.javaClass.simpleName}") }   // 하루 정리의 유일한 재료 — 조용히 비지 않게 기록
         PreSummary.clear(ctx)   // 이번 구간은 끝 — 다음 구간은 새로 미리 요약
         // 📝 이번 구간의 안 풀린 물음·정해진 것을 방마다 적어 둠 — 다음 요약이 이어 볼 수 있게(AI 없이)
         runCatching { ThreadMemo.update(ctx, BriefingComposer.memoConvs(rest, split.groups), cutoff) }
