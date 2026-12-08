@@ -458,7 +458,6 @@ object Briefings {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("briefing", Context.MODE_PRIVATE)
     /** 늘 켬(2026-11-26: 스위치를 없앰 — 끄면 모든 방을 AI 로 요약하던 예전 방식이라 지금 컨셉과 맞지 않음) */
     fun focusOn(ctx: Context) = true
-    fun setFocus(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("focus_talk", on).apply()
     /** 명부·학부모 방·키워드·학생 이름이 나오는 대화인가 */
     fun roster(ctx: Context): (BriefingComposer.Conversation) -> Boolean {
         val rules = AppFilter.rules(ctx)
@@ -565,22 +564,6 @@ object Briefings {
     /** 이어 붙일 때: 맨 위 구간 줄(🕘)과 앞 요약에 이미 있는 📌 마감 칸은 뺌 */
     fun topUpPart(body: String): String = body.trim().split(Regex("\\n\\s*\\n"))
         .filterNot { it.startsWith("🕘") || it.startsWith("📌") }.joinToString("\n\n").ifBlank { "(새로 정리할 것이 없어요)" }
-
-    /** 오늘·내일 마감인 할 일 (지난 것 포함). 없으면 빈 문자열. */
-    fun taskSection(tasks: List<Task>): String {
-        val now = System.currentTimeMillis()
-        val soon = tasks.filter { !it.done && TaskExtractor.daysBetween(now, it.due) <= 1 }
-        if (soon.isEmpty()) return ""
-        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA)
-        return buildString {
-            append("📌 오늘·내일 마감 (${soon.size}건)\n")
-            soon.take(8).forEach { t ->
-                val time = if (t.hasTime) " ${fmt.format(t.due)}" else ""
-                append("- [${t.dLabel(now)}$time] ${t.title} (${t.room})\n")
-            }
-            append("\n")
-        }
-    }
 
     /** 중요 키워드가 들어간 알림 목록 (최근 것부터 최대 10개). 없으면 빈 문자열. */
     /**

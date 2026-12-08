@@ -71,10 +71,6 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
     fun setRestSkip(on: Boolean) = editSchedule { putBoolean("rest_skip", on) }
     fun setDaily(on: Boolean) = editSchedule { putBoolean("daily_on", on) }
     fun setDailyTime(m: Int) = editSchedule { putInt("daily_min", m) }
-    /** 🎯 중요한 대화만 요약 (기본 켬) */
-    var focusTalk by mutableStateOf(Briefings.focusOn(getApplication<Application>()))
-        private set
-    fun changeFocusTalk(on: Boolean) { Briefings.setFocus(getApplication<Application>(), on); focusTalk = on }
     fun setDndAuto(on: Boolean) { Dnd.setAuto(getApplication<Application>(), on); quietRev++ }
     fun setHideWhen(h: QuietMode.Hide) {
         quiet { putString("hide_when", h.name) }
@@ -616,9 +612,8 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
         reviewedApps = AppFilter.reviewed(ctx)
         aiDoneFor = emptySet()
         myNames = MyNames.all(ctx); roomTiers = RoomTier.all(ctx)
-        focusTalk = Briefings.focusOn(ctx)
         notiDays = Storage.notiDays(ctx); briefDays = Storage.briefDays(ctx); logDays = Storage.logDays(ctx)
-        reloadGroups(); reloadTasks(); refreshMuted()
+        reloadGroups(); refreshMuted()
         reloadSchedule()
         foundBackup = null
         refresh()
@@ -887,28 +882,6 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
         parentLinks = ParentBook.links(getApplication<Application>())
     }
 
-    // ── 📌 마감·할 일 ──
-    var tasks by mutableStateOf<List<Task>>(emptyList())
-        private set
-    private fun reloadTasks() { viewModelScope.launch { tasks = withContext(Dispatchers.IO) { db.tasks() } } }
-    fun setTaskDone(t: Task, done: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) { db.setTaskDone(t.id, done) }.invokeOnCompletion { reloadTasks() }
-    }
-    fun deleteTask(t: Task) {
-        viewModelScope.launch(Dispatchers.IO) { db.deleteTask(t.id) }.invokeOnCompletion { reloadTasks() }
-    }
-    /** 직접 추가: 오늘/내일/모레 (0/1/2일 뒤) */
-    fun addTask(title: String, daysLater: Int) {
-        if (title.isBlank()) return
-        val due = java.util.Calendar.getInstance().apply {
-            add(java.util.Calendar.DAY_OF_YEAR, daysLater)
-            set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59)
-        }.timeInMillis
-        val now = System.currentTimeMillis()
-        val t = Task(title = title.trim().take(60), room = "직접 추가", due = due, hasTime = false, sourceTime = now, dedupe = "manual|$now")
-        viewModelScope.launch(Dispatchers.IO) { db.insertTask(t) }.invokeOnCompletion { reloadTasks() }
-    }
-
     // ── 🏫 수업 중 · 🌙 퇴근 모드 ──
     /** 설정이 바뀔 때마다 올려서 화면을 다시 그림 (값은 QuietMode가 저장) */
     var quietRev by mutableIntStateOf(0)
@@ -916,70 +889,17 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
     fun quiet(block: android.content.SharedPreferences.Editor.() -> Unit) {
         QuietMode.update(getApplication<Application>(), block); quietRev++
     }
-    /** 교시 시작·끝 바꾸기. 시작을 바꾸면 수업 길이는 그대로 유지(끝도 같이 이동) */
-    fun setPeriodStart(index: Int, start: Int) = editRanges { list ->
-        val (s, e) = list[index]; list[index] = start to (start + (e - s))
-    }
-    fun setPeriodEnd(index: Int, end: Int) = editRanges { list ->
-        val (s, _) = list[index]; if (end > s) list[index] = s to end
-    }
-    /** 마지막 교시 뒤에 같은 길이로 하나 더 (쉬는 시간 10분) */
-    fun addPeriod() = editRanges { list ->
-        val last = list.lastOrNull() ?: (9 * 60 - 50 to 9 * 60 - 10)
-        val len = last.second - last.first
-        list.add(last.second + 10 to last.second + 10 + len)
-    }
-    fun removePeriod(index: Int) = editRanges { it.removeAt(index) }
-    fun applyPeriodPreset(list: List<Pair<Int, Int>>) {
-        QuietMode.setRanges(getApplication<Application>(), list); quietRev++
-    }
-    private fun editRanges(block: (MutableList<Pair<Int, Int>>) -> Unit) {
-        val ctx = getApplication<Application>()
-        val list = QuietMode.ranges(ctx).toMutableList()
-        runCatching { block(list) }
-        QuietMode.setRanges(ctx, list); quietRev++
-    }
     fun dndGranted(): Boolean =
         getApplication<Application>().getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted
 
     // ── 👪 학부모 연락 ──
     var parentRooms by mutableStateOf(ParentAdvisor.parentRooms(app))
         private set
-    var parentContacts by mutableStateOf<List<ParentContact>>(emptyList())
-        private set
-    var handledKeys by mutableStateOf<Set<String>>(emptySet())
-        private set
-    /** 답장 추천 결과 (연락 키 → 답장들) 와 지금 만들고 있는 연락 키 */
-    var drafts by mutableStateOf<Map<String, List<String>>>(emptyMap())
-        private set
-    var draftingKey by mutableStateOf<String?>(null)
-        private set
-
     fun isParentRoom(pkg: String, room: String) = ParentAdvisor.isParent(parentRooms, pkg, room)
     fun setParentRoom(pkg: String, room: String, on: Boolean) {
         ParentAdvisor.setParent(getApplication<Application>(), pkg, room, on)
         parentRooms = ParentAdvisor.parentRooms(getApplication<Application>())
     }
-    /** 방 고르기 창: 이름으로 학부모 같아 보이는데 아직 지정 안 한 방 */
-    fun suggestedParentRooms(pkg: String) =
-        rooms.map { it.name }.filter { ParentAdvisor.looksParent(it) && !isParentRoom(pkg, it) }
-    fun setAllSuggestedParents(pkg: String) = suggestedParentRooms(pkg).forEach { setParentRoom(pkg, it, true) }
-
-    fun markHandled(c: ParentContact) {
-        ParentAdvisor.markHandled(getApplication<Application>(), c.key)
-        handledKeys = ParentAdvisor.handled(getApplication<Application>())
-    }
-    fun draftReply(c: ParentContact) {
-        if (draftingKey != null) return
-        draftingKey = c.key
-        viewModelScope.launch {
-            try {
-                val list = ParentAdvisor.drafts(getApplication<Application>(), c)
-                drafts = drafts + (c.key to list)
-            } finally { draftingKey = null }
-        }
-    }
-
     /** 최근 알림에서 찾은 추천 키워드 (단어, 나온 횟수). */
     var keywordRecs by mutableStateOf<List<Pair<String, Int>>>(emptyList())
         private set
@@ -1112,13 +1032,12 @@ class JarvisViewModel(app: Application) : AndroidViewModel(app) {
             // 학생별 기록 채우기 (📌 할 일 자동 등록은 2026-11-23 에 없앰 — 직접 넣은 할 일만)
             items.forEach { runCatching { Students.log(ctx, names, it) } }
             val counts = db.studentCounts()
-            val done = ParentAdvisor.handled(ctx)
             // 아직 요약하지 않은 새 알림 수 ("지금 정리하기" 버튼)
             val from = Briefings.pendingFrom(db)
             val pendingList = Briefings.pendingItems(db).filter { rules.allows(it) }   // 어제 저녁 요약 뒤에 온 것도(오늘 0시로 자르지 않음)
             val pending = pendingList.size
             withContext(Dispatchers.Main) {
-                handledKeys = done; pendingCount = pending; pendingItems = pendingList
+                pendingCount = pending; pendingItems = pendingList
                 peopleToday = people; reloadGroups()
                 students = names; studentCounts = counts
             }

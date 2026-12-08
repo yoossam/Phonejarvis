@@ -149,12 +149,4 @@ object RestDays {
 
     fun isWeekendYmd(ymd: Int): Boolean = Calendar.getInstance().apply { set(ymd / 10000, ymd / 100 % 100 - 1, ymd % 100) }
         .get(Calendar.DAY_OF_WEEK).let { it == Calendar.SATURDAY || it == Calendar.SUNDAY }
-
-    /** 오늘부터 앞으로 60일 안의 쉬는 날(주말 빼고) — 설정 화면 목록 */
-    fun upcoming(ctx: Context, now: Long = System.currentTimeMillis()): List<Pair<Int, String>> {
-        val a = added(ctx); val r = removed(ctx); val start = SummarySchedule.startOfDay(now)
-        return (0..60).map { SummarySchedule.ymd(SummarySchedule.addDays(start, it)) }
-            .filter { !isWeekendYmd(it) && isRest(it, a, r) }
-            .map { it to (HOLIDAYS[it] ?: "직접 넣은 날") }
-    }
 }

@@ -420,14 +420,6 @@ object ParentAdvisor {
     /** 방 이름만 보고 학부모 방일 것 같은지 (지정 추천용) */
     fun looksParent(room: String) = PARENT_HINTS.any { it in room }
 
-    // ── 답장함 표시 ──
-    fun handled(ctx: Context): Set<String> = prefs(ctx).getStringSet("handled", emptySet())!!.toSet()
-    fun markHandled(ctx: Context, key: String) {
-        // 오래된 키가 쌓이지 않게 최근 300개만
-        val s = (handled(ctx) + key).toList().takeLast(300).toSet()
-        prefs(ctx).edit().putStringSet("handled", s).apply()
-    }
-
     // ── 분류 (규칙) ──
     private val ATTEND = listOf("조퇴", "결석", "지각", "병원", "아파", "아프", "열이", "감기", "체험학습", "늦게", "못 가", "못가", "쉬")
     private val CONSULT = listOf("상담", "면담", "통화", "여쭤", "말씀드릴", "뵙고", "걱정")
@@ -478,54 +470,4 @@ object ParentAdvisor {
 
     fun contacts(ctx: Context, items: List<NotiItem>): List<ParentContact> =
         contacts(items, parentRooms(ctx), Students.names(ctx), ParentBook.links(ctx))
-
-    // ── 답장 추천 ──
-    fun templates(c: ParentContact): List<String> {
-        val h = c.honorific
-        return when (c.category) {
-            Category.ATTEND -> listOf(
-                "네 $h, 말씀 잘 받았습니다. 학교에서 잘 챙기겠습니다.",
-                "네 확인했습니다. 아이가 얼른 나아지길 바랄게요.",
-            )
-            Category.CONSULT -> listOf(
-                "네 $h, 상담 가능합니다. 편하신 요일과 시간을 알려 주시면 맞춰 보겠습니다.",
-                "연락 주셔서 감사합니다. 내일 중으로 전화드려도 괜찮으실까요?",
-            )
-            Category.ASK -> listOf(
-                "네 $h, 확인해 보고 다시 연락드리겠습니다.",
-                "문의 주셔서 감사합니다. 알아본 뒤 오늘 중으로 답변드릴게요.",
-            )
-            Category.THANKS -> listOf("네 감사합니다 $h. 좋은 하루 보내세요 :)")
-            Category.OTHER -> listOf("네 $h, 메시지 잘 받았습니다. 확인 후 연락드리겠습니다.")
-        }
-    }
-
-    /** 퇴근 후(주말)에 온 연락이면 "근무시간 이후" 답장을 맨 앞에 */
-    suspend fun drafts(ctx: Context, c: ParentContact): List<String> {
-        val base = aiDrafts(ctx, c)
-        return if (QuietMode.isAfterWork(ctx, c.last.time))
-            (listOf("네 ${c.honorific}, 메시지 잘 받았습니다. 근무시간 이후라 내일 오전에 확인하고 다시 연락드리겠습니다.") + base).take(3)
-        else base
-    }
-
-    private suspend fun aiDrafts(ctx: Context, c: ParentContact): List<String> {
-        val summarizer = Summarizer.get(ctx)
-        if (!summarizer.hasModel()) return templates(c)
-        val conv = c.messages.takeLast(6).joinToString("\n") { "${it.title}: ${it.text.replace('\n', ' ').take(150)}" }
-        val prompt = """
-            너는 초등학교 담임교사야. 아래는 학부모가 보낸 메시지야 (분류: ${c.category.label}).
-            교사가 보낼 답장을 3개 써. 각 답장은 1~2문장, 정중한 존댓말, 호칭은 '${c.honorific}'.
-            약속하지 않은 일(날짜·시간·결정)을 지어내지 마. 한 줄에 답장 하나씩, 번호 없이 답장만 써.
-
-            메시지:
-            $conv
-        """.trimIndent()
-        val answer = runCatching { summarizer.complete(prompt) }.getOrNull() ?: return templates(c)
-        val lines = answer.lines()
-            .map { it.trim().trimStart('-', '*', '•').replace(Regex("""^\d+[.)]\s*"""), "").trim().trim('"') }
-            .filter { it.length in 5..200 }
-            .distinct()
-            .take(3)
-        return lines.ifEmpty { templates(c) }
-    }
 }

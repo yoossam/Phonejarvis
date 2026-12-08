@@ -101,100 +101,11 @@ data class Task(
 }
 
 /**
- * 알림 문장에서 할 일·마감을 뽑음 (규칙, 즉시).
- * "내일까지 제출", "금요일까지", "3/15 마감", "3월 15일", "15일까지", "회의 14:30", "오후 3시", "준비물" 등.
- * 날짜를 알 수 없으면 만들지 않음 (준비물은 내일로).
+ * 날짜 셈(할 일 자동 뽑기는 2026-11-23 에 없앰 — 직접 넣은 할 일의 D-일 표시에만 씀).
  */
 object TaskExtractor {
-    private val TRIGGERS = listOf("까지", "마감", "제출", "준비물", "회의", "협의회", "연수", "가져", "챙겨", "행사", "시험", "회신")
-    private val DAYS = mapOf('월' to Calendar.MONDAY, '화' to Calendar.TUESDAY, '수' to Calendar.WEDNESDAY,
-        '목' to Calendar.THURSDAY, '금' to Calendar.FRIDAY, '토' to Calendar.SATURDAY, '일' to Calendar.SUNDAY)
-
-    private val MD_KOR = Regex("""(\d{1,2})월\s*(\d{1,2})일""")
-    private val MD_SLASH = Regex("""(?<![\d:])(\d{1,2})/(\d{1,2})(?![\d:])""")
-    private val D_ONLY = Regex("""(?<![\d월])(\d{1,2})일\s*(?=까지|마감|에|\(|오전|오후)""")
-    private val WEEKDAY = Regex("""(다음\s*주|담주|이번\s*주)?\s*([월화수목금토일])요일""")
-    private val HHMM = Regex("""(?<!\d)(\d{1,2}):(\d{2})(?!\d)""")
-    private val KOR_TIME = Regex("""(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*(반))?""")
-
-    fun extract(n: NotiItem): Task? {
-        val t = n.text
-        if (TRIGGERS.none { it in t }) return null
-        val base = Calendar.getInstance().apply { timeInMillis = n.time }
-        var date: Calendar? = null
-
-        // 1) 날짜
-        MD_KOR.find(t)?.let { m -> date = monthDay(base, m.groupValues[1].toInt(), m.groupValues[2].toInt()) }
-        if (date == null) MD_SLASH.find(t)?.let { m -> date = monthDay(base, m.groupValues[1].toInt(), m.groupValues[2].toInt()) }
-        if (date == null) D_ONLY.find(t)?.let { m ->
-            val d = m.groupValues[1].toInt()
-            if (d in 1..31) date = monthDay(base, base.get(Calendar.MONTH) + 1, d)
-        }
-        if (date == null) WEEKDAY.find(t)?.let { m ->
-            val target = DAYS[m.groupValues[2][0]] ?: return@let
-            val c = startOfDay(base)
-            var add = (target - c.get(Calendar.DAY_OF_WEEK) + 7) % 7
-            if (m.groupValues[1].replace(" ", "").let { it == "다음주" || it == "담주" }) add += if (add == 0) 7 else 7
-            c.add(Calendar.DAY_OF_YEAR, add)
-            date = c
-        }
-        if (date == null) when {
-            "모레" in t -> date = startOfDay(base).apply { add(Calendar.DAY_OF_YEAR, 2) }
-            "내일" in t -> date = startOfDay(base).apply { add(Calendar.DAY_OF_YEAR, 1) }
-            "오늘" in t -> date = startOfDay(base)
-        }
-
-        // 2) 시각
-        var hour = -1; var minute = 0
-        HHMM.find(t)?.let { m ->
-            val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
-            if (h in 0..23 && mi in 0..59) { hour = h; minute = mi }
-        }
-        if (hour < 0) KOR_TIME.find(t)?.let { m ->
-            var h = m.groupValues[2].toInt()
-            if (h !in 1..12) return@let
-            val ampm = m.groupValues[1]
-            if (ampm == "오후" && h < 12) h += 12
-            if (ampm.isEmpty() && h in 1..6) h += 12          // 학교에서 "3시 회의"는 보통 오후
-            hour = h
-            minute = when { m.groupValues[3].isNotEmpty() -> m.groupValues[3].toInt(); m.groupValues[4].isNotEmpty() -> 30; else -> 0 }
-        }
-
-        // 3) 날짜가 없을 때: 시각만 있으면 오늘(지났으면 내일), 준비물은 내일, 그 밖에는 만들지 않음
-        if (date == null) {
-            date = when {
-                hour >= 0 -> startOfDay(base).apply {
-                    if (hour * 60 + minute <= base.get(Calendar.HOUR_OF_DAY) * 60 + base.get(Calendar.MINUTE)) add(Calendar.DAY_OF_YEAR, 1)
-                }
-                "준비물" in t || "가져" in t || "챙겨" in t -> startOfDay(base).apply { add(Calendar.DAY_OF_YEAR, 1) }
-                else -> return null
-            }
-        }
-        val due = date!!.apply {
-            if (hour >= 0) { set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute) }
-            else { set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59) }
-        }.timeInMillis
-
-        return Task(title = titleOf(t), room = n.roomOrTitle, due = due, hasTime = hour >= 0, sourceTime = n.time)
-    }
-
-    /** 할 일 제목: 트리거 단어가 있는 문장, 60자까지 */
-    private fun titleOf(t: String): String {
-        val sentences = t.replace('\n', ' ').split(Regex("""(?<=[.!?。])\s+"""))
-        val s = sentences.firstOrNull { st -> TRIGGERS.any { it in st } } ?: t
-        return s.trim().take(60)
-    }
-
     private fun startOfDay(c: Calendar): Calendar = (c.clone() as Calendar).apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }
-
-    /** 월/일 → 날짜. 메시지보다 두 달 넘게 이전이면 내년으로 봄. */
-    private fun monthDay(base: Calendar, month: Int, day: Int): Calendar? {
-        if (month !in 1..12 || day !in 1..31) return null
-        val c = startOfDay(base).apply { set(Calendar.MONTH, month - 1); set(Calendar.DAY_OF_MONTH, day) }
-        if (c.timeInMillis < base.timeInMillis - 60L * 24 * 3600 * 1000) c.add(Calendar.YEAR, 1)
-        return c
     }
 
     /** 두 시각 사이의 날짜 차이 (달력 기준) */
@@ -204,8 +115,6 @@ object TaskExtractor {
         return Math.round((b - a) / 86_400_000.0).toInt()
     }
 
-    /** 알림에서 할 일을 뽑아 저장 (같은 방·같은 문장은 한 번만) */
-    fun save(ctx: Context, n: NotiItem) { extract(n)?.let { NotificationDb.get(ctx).insertTask(it) } }
 }
 
 // ───────────────────────── 🏫 수업 중 모드 · 🌙 퇴근 모드 ─────────────────────────
@@ -230,7 +139,6 @@ object QuietMode {
     fun workStart(ctx: Context) = prefs(ctx).getInt("work_start", 8 * 60)
     fun workEnd(ctx: Context) = prefs(ctx).getInt("work_end", 17 * 60)
     /** 수업이 끝날 때 "수업 중 알림 N건" 알림 */
-    fun hideInShade(ctx: Context) = hideWhen(ctx) != Hide.NEVER
     /** 모으는 앱 알림을 상태바에서 숨기는 때(2026-11-21: '언제나' 추가). 예전 'hide' 스위치를 끈 사람은 NEVER */
     enum class Hide(val title: String) { QUIET("모아 두는 시간에만"), ALWAYS("언제나"), NEVER("숨기지 않음") }
     /** v1.8.0: 모아서 알림이 켜져 있으면 모으는 때(=늘) 숨김, 꺼져 있으면 숨기지 않음 */
@@ -240,23 +148,12 @@ object QuietMode {
         prefs(ctx).edit().apply(block).apply()
         tick(ctx)
     }
-    fun setPeriods(ctx: Context, list: List<Int>) = update(ctx) { putString("periods", list.sorted().joinToString(",")) }
 
     /** 교시마다 (시작, 끝) 분. 예전 설정(시작 + 공통 길이)도 읽음 */
     fun ranges(ctx: Context): List<Pair<Int, Int>> =
         prefs(ctx).getString("ranges", null)?.split(",")?.mapNotNull { r ->
             r.split("-").takeIf { it.size == 2 }?.let { (a, b) -> a.toIntOrNull()?.let { s -> b.toIntOrNull()?.let { e -> s to e } } }
         }?.takeIf { it.isNotEmpty() } ?: periods(ctx).map { it to it + periodLen(ctx) }
-    fun setRanges(ctx: Context, list: List<Pair<Int, Int>>) =
-        update(ctx) { putString("ranges", list.filter { it.second > it.first }.sortedBy { it.first }.joinToString(",") { "${it.first}-${it.second}" }) }
-
-    /** 시간표 버튼: 초등 40분·중학교 45분·고등 50분 (점심시간 빼고) */
-    private fun hm(h: Int, m: Int) = h * 60 + m
-    val PRESETS: List<Pair<String, List<Pair<Int, Int>>>> = listOf(
-        "초등 40분" to listOf(hm(9, 0) to hm(9, 40), hm(9, 50) to hm(10, 30), hm(10, 40) to hm(11, 20), hm(11, 30) to hm(12, 10), hm(13, 0) to hm(13, 40), hm(13, 50) to hm(14, 30)),
-        "중학교 45분" to listOf(hm(8, 50) to hm(9, 35), hm(9, 45) to hm(10, 30), hm(10, 40) to hm(11, 25), hm(11, 35) to hm(12, 20), hm(13, 10) to hm(13, 55), hm(14, 5) to hm(14, 50), hm(15, 0) to hm(15, 45)),
-        "고등 50분" to listOf(hm(8, 40) to hm(9, 30), hm(9, 40) to hm(10, 30), hm(10, 40) to hm(11, 30), hm(11, 40) to hm(12, 30), hm(13, 20) to hm(14, 10), hm(14, 20) to hm(15, 10), hm(15, 20) to hm(16, 10)),
-    )
 
     private fun minuteOf(c: Calendar) = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
 
@@ -351,7 +248,6 @@ object Dnd {
     private val CONDITION = android.net.Uri.parse("condition://com.jarvis.phone/collect")
     private const val RULE_V = 2   // 2 = 전화 모두 허용(v1.8.1)
     fun autoOn(ctx: Context) = prefs(ctx).getBoolean("dnd_auto", true)
-    fun granted(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
 
     private fun ruleId(ctx: Context, nm: NotificationManager): String? {
         prefs(ctx).getString("zen_rule", null)?.let { id ->

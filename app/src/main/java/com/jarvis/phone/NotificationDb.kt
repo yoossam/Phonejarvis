@@ -297,10 +297,6 @@ class NotificationDb private constructor(ctx: Context) :
         "SELECT id,title,room,due,has_time,source_time,done,dedupe FROM task WHERE dedupe LIKE 'manual|%' ORDER BY due ASC LIMIT 500", null
     ).use { c -> buildList { while (c.moveToNext()) add(Task(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3),
         c.getInt(4) == 1, c.getLong(5), c.getInt(6) == 1, c.getString(7))) } }
-    fun setTaskDone(id: Long, done: Boolean) {
-        writableDatabase.update("task", ContentValues().apply { put("done", if (done) 1 else 0) }, "id=?", arrayOf(id.toString()))
-    }
-    fun deleteTask(id: Long) { writableDatabase.delete("task", "id=?", arrayOf(id.toString())) }
 
     /** v2: 자동·수동 브리핑 결과 기록. */
     private fun createBriefingTable(db: SQLiteDatabase) {

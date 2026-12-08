@@ -338,11 +338,6 @@ object DailyDigest {
         return (keep + segs.lastIndex).distinct().sorted().takeLast(MAX_SEGS)
     }
 
-    fun pickPrompt(room: String, segs: List<String>): String =
-        "너는 교사인 사용자의 비서야. '$room'에서 오늘 하루 나온 말을 정리해 둔 줄들이야.\n" +
-        segs.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n") + "\n" +
-        "오늘 이 방에서 있었던 일을 가장 잘 보여 주는 줄 번호를 ${MAX_SEGS}개까지 쉼표로만 답해. 다른 말은 쓰지 마. " +
-        "약속·결정·날짜·시간·장소·부탁이 든 줄을 먼저, 맞장구·감탄은 고르지 마.\n예시: 2, 5"
 
     /** 한 방의 하루를 한 줄로 — [talk] 는 대화방(여럿이 말할 수 있음), 아니면 한 사람(이름은 줄 앞에 이미 있음) */
     fun sumPrompt(room: String, talk: Boolean, segs: List<String>, big: Boolean = false): String =
@@ -357,10 +352,6 @@ object DailyDigest {
         ?.let { BriefingComposer.clipSentence(BriefingComposer.soften(BriefingComposer.tidy(it)), max) }
         ?.takeIf { it.length >= 4 && BriefingComposer.grounded(it, source) }
 
-    /** AI 답 → 고른 번호(시간 순서). 못 읽으면 null(규칙으로) */
-    fun parsePick(reply: String, size: Int): List<Int>? = Regex("\\d{1,3}").findAll(reply)
-        .mapNotNull { it.value.toIntOrNull()?.minus(1) }.filter { it in 0 until size }.distinct().take(MAX_SEGS).toList()
-        .sorted().ifEmpty { null }
 
     /** 고른 조각을 한 줄로 — 바로 앞과 같은 사람이면 이름은 한 번 */
     fun joinSegs(segs: List<String>): String {

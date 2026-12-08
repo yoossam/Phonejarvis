@@ -19,8 +19,6 @@ object People {
     private val DEFAULTS = emptyList<PeopleGroup>()
     /** 묶음 만들기 추천 */
     val SUGGESTIONS = listOf("👔" to "교직원", "👪" to "학부모", "🏠" to "가족", "🤝" to "친구", "🏫" to "학교 행정", "📚" to "동학년", "💼" to "업무 거래처", "⛪" to "모임")
-    val EMOJIS = listOf("👔", "👪", "🏠", "🤝", "🏫", "📚", "💼", "⛪", "🧒", "👩‍🏫", "🍎", "✏️",
-        "⚽", "🏀", "🎵", "🎨", "🩺", "🍽️", "✈️", "🐶", "🌱", "⭐", "❤️", "👥")
 
     /** 모든 묶음 (숨긴 것 포함, 순서대로) */
     fun groups(ctx: Context): List<PeopleGroup> {
