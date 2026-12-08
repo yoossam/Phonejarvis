@@ -6,6 +6,12 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Calendar
 
+/**
+ * 줄바꿈 글자를 '\n' 하나로(순수 — 시험). 카톡 공유 글 등에 든 '\r'·줄 나눔 글자(U+2028 등)가 남으면, 요약의 한 줄이 가운데서 끊겨
+ * 뒤쪽이 칸 제목처럼 굵게 그려졌다(2026-12-08 선생님 화면: '… / 형은 2월이 통으로 안됨? …' 이 굵게)
+ */
+fun String.plainBreaks(): String = if (none { it == '\r' || it == '\u2028' || it == '\u2029' || it == '\u0085' }) this else replace(Regex("\r\n?|[\u2028\u2029\u0085]"), "\n")
+
 data class NotiItem(
     val id: Long,
     val pkg: String,
@@ -351,7 +357,7 @@ class NotificationDb private constructor(ctx: Context) :
         return readableDatabase.rawQuery(
             "SELECT id,pkg,app,title,text,time,room FROM noti WHERE $where AND time<? AND time>=? ORDER BY time DESC LIMIT $limit",
             (args + until.toString() + after.toString()).toTypedArray()
-        ).use { c -> buildList { while (c.moveToNext()) add(NotiItem(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getString(6))) } }.asReversed()
+        ).use { c -> buildList { while (c.moveToNext()) add(NotiItem(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4).plainBreaks(), c.getLong(5), c.getString(6))) } }.asReversed()
     }
 
     /** 같은 앱·보낸 사람·내용의 메시지가 [fromMillis] 뒤에 이미 있는가 — 메시지 목록에 딸려 다시 온 지난 메시지 거르기 */
@@ -367,7 +373,7 @@ class NotificationDb private constructor(ctx: Context) :
         ).use { c ->
             while (c.moveToNext()) {
                 out += NotiItem(c.getLong(0), c.getString(1), c.getString(2),
-                    c.getString(3), c.getString(4), c.getLong(5), c.getString(6))
+                    c.getString(3), c.getString(4).plainBreaks(), c.getLong(5), c.getString(6))
             }
         }
         return out
@@ -392,7 +398,7 @@ class NotificationDb private constructor(ctx: Context) :
         }
         val out = mutableListOf<NotiItem>()
         readableDatabase.rawQuery("SELECT id,pkg,app,title,text,time,room FROM noti WHERE $where ORDER BY time DESC LIMIT $limit", args).use { c ->
-            while (c.moveToNext()) out += NotiItem(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getString(6))
+            while (c.moveToNext()) out += NotiItem(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4).plainBreaks(), c.getLong(5), c.getString(6))
         }
         return out
     }

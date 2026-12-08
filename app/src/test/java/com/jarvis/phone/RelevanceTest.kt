@@ -63,6 +63,16 @@ class RelevanceTest {
         assertTrue(r.people, "🙋 $room" in r.people)
     }
 
+    @Test fun 숨은_줄바꿈_글자가_든_말도_한_줄로() = runBlocking {   // 2026-12-08: 공유 글의 \r 때문에 요약 한 줄이 끊겨 뒤쪽이 칸 제목처럼 굵게 나옴
+        assertEquals("가\n나\n다\n라", "가\r\n나\r다\u2028라".plainBreaks())
+        val room = "모임방"
+        val items = listOf(msg(room, "사람1", "모임 날짜 정해요"), msg(room, "햅삐", "@친절한유쌤 순천 안주맛집 제철 해산물풀코스\r\n류태공 다찌포차 여기 어때요? 주소는 순천시 어딘가 길게 길게 길게 이어지는 글"), msg(room, "사람3", "좋아요"))
+        val m = BriefingComposer.Mentions(base = { Relevance.OTHER }, toMe = { _, n -> Relevance.addressesMe(n.text, names) }, explicit = { n -> Relevance.addressesMe(n.text, names) })
+        val r = BriefingComposer.compose(items, ask = { "" }, focus = true, levels = { Relevance.ME }, mentions = m, replyAllowed = { false })
+        val p = r.rooms.single().point
+        assertFalse(p, p.any { it == '\r' || it == '\n' || it == '\u2028' })
+    }
+
     @Test fun 여러_사람에게_돌린_말() {
         assertTrue(Relevance.isBroadcast("AI평가 관련해서 관심있으신 선생님들 참여 부탁드립니다 감사합니다!!!"))
         assertTrue(Relevance.isBroadcast("혹시 마이크로비트, 마퀸, 허스키렌즈 사용해보신 선생님 계실지요?"))

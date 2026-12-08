@@ -373,7 +373,7 @@ object BriefingComposer {
         fun nums(name: String) = reply.lines().firstOrNull { it.trim().startsWith(name) }?.substringAfter(':').orEmpty()
             .let { l -> if (l.trim().startsWith("없")) emptyList() else NUMS.findAll(l).mapNotNull { it.value.toIntOrNull()?.minus(1) }.filter { it in ts.indices }.distinct().toList() }
         val picked = nums("핵심").take(3).sorted().ifEmpty { ts.indices.toList().takeLast(2) }
-        fun said(n: NotiItem) = n.text.replace('\n', ' ').replace(URL, "(링크)").trim()
+        fun said(n: NotiItem) = n.text.plainBreaks().replace('\n', ' ').replace(URL, "(링크)").trim()
         var last = "\u0000"; var lastI = -2
         val point = picked.joinToString(" / ") { i ->
             val n = ts[i]; val w = conv.who(n).ifEmpty { n.title.trim() }
@@ -1157,7 +1157,7 @@ object BriefingComposer {
             if (keep.size >= MENTION_TURNS) break
         }
         val shown = keep.toList().takeLast(MENTION_TURNS)
-        fun said(n: NotiItem) = n.text.replace('\n', ' ').replace(URL, "(링크)").trim()
+        fun said(n: NotiItem) = n.text.plainBreaks().replace('\n', ' ').replace(URL, "(링크)").trim()
         var last = "\u0000"; var lastI = -2
         val point = shown.joinToString(" / ") { i ->
             val n = ts[i]; val w = speaker(conv, n)

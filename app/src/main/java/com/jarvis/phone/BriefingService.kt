@@ -516,7 +516,7 @@ object Briefings {
         val n = c.items.firstOrNull()
         if (n == null || from <= 0L || c.app == BriefingComposer.WORK_TITLE) emptyList()
         // 📝 방별 이어가기 메모(오래된 물음·정해진 것) + 지난 구간 끝의 원문 — 어느 것이 이번 대화와 이어지는지는 BriefingComposer.linked 가 고름
-        else memo[BriefingComposer.keyOf(c)].orEmpty().filter { it.time < from }.map { NotiItem(0, n.pkg, n.app, it.who, it.text, it.time, n.room) } +
+        else memo[BriefingComposer.keyOf(c)].orEmpty().filter { it.time < from }.map { NotiItem(0, n.pkg, n.app, it.who, it.text.plainBreaks(), it.time, n.room) } +
             db.lastBefore(n.pkg, n.room, n.title, from, from - BriefingComposer.LINK_MS)
     }
 
