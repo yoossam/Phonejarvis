@@ -319,10 +319,37 @@ class NotificationDb private constructor(ctx: Context) :
         writableDatabase.insert("briefing", null, v)
     }
 
-    /** 그 시각의 브리핑 하나 (완료 알림을 눌렀을 때) */
-    fun briefingAt(time: Long): Briefing? =
+    /** 그 시각의 브리핑 하나 (완료 알림을 눌렀을 때). 없으면 그 시각을 덮는 브리핑 — 정각 이어 붙이기로 합쳐져 시각이 옮겨 간 것(2026-12-18) */
+    fun briefingAt(time: Long): Briefing? = exactBriefing(time) ?:
+        readableDatabase.rawQuery("SELECT time,from_time,label,count,text,upto_id FROM briefing WHERE from_time<=? AND time>=? AND label<>? ORDER BY time ASC LIMIT 1",
+            arrayOf(time.toString(), time.toString(), DailyDigest.LABEL))   // 하루 정리는 하루를 통째로 덮으니 빼고, 차례로 이어지는 요약 중에서
+            .use { c -> if (c.moveToFirst()) Briefing(c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3), c.getString(4), c.getLong(5)) else null }
+
+    private fun exactBriefing(time: Long): Briefing? =
         readableDatabase.rawQuery("SELECT time,from_time,label,count,text,upto_id FROM briefing WHERE time=?", arrayOf(time.toString()))
             .use { c -> if (c.moveToFirst()) Briefing(c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3), c.getString(4), c.getLong(5)) else null }
+
+    /**
+     * ➕ 정각 이어 붙이기(2026-12-18 선생님: "4:55~5:00 요약과 5시 알림 내역, 기록이 두 개 남아 보기·찾기 불편").
+     * 미리 준비한 요약([prepTime])에 그 뒤 온 알림의 요약([addTime])을 합쳐 기록 하나로 — 합친 기록은 뒤 요약의 시각·번호를 가짐
+     * (다음 요약이 거기서 이어 가게). 둘 중 하나라도 없으면 그대로 둠
+     */
+    fun mergeBriefings(prepTime: Long, addTime: Long, text: (Briefing, Briefing) -> String): Boolean {
+        if (prepTime == addTime) return false
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            // 읽기도 쓰기 트랜잭션 안에서 — 두 줄이 꼭 1건씩 지워지고 고쳐질 때만 저장
+            val prep = exactBriefing(prepTime) ?: return false
+            val add = exactBriefing(addTime) ?: return false
+            if (w.delete("briefing", "time=?", arrayOf(addTime.toString())) != 1) return false
+            if (w.update("briefing", ContentValues().apply {
+                put("time", add.time); put("count", prep.count + add.count); put("text", text(prep, add)); put("upto_id", add.uptoId)
+            }, "time=?", arrayOf(prepTime.toString())) != 1) return false
+            w.setTransactionSuccessful()
+            return true
+        } finally { w.endTransaction() }
+    }
 
     fun lastBriefing(): Briefing? =
         readableDatabase.rawQuery(

@@ -169,6 +169,10 @@ class BriefingService : Service() {
                             Notifications.result(this@BriefingService, "$label · 알림 ${n0 + n1}건",
                                 topUpBody + "\n\n➕ ${hm.format(topUpTime)} 뒤에 온 알림 (${n1}건)\n" + Briefings.topUpPart(result.body),
                                 topUpTime, quiet = true))
+                        // 📋 요약 기록도 하나로 합침(알림만 합치고 기록은 둘로 남던 것)
+                        runCatching { NotificationDb.get(this@BriefingService).mergeBriefings(topUpTime, result.time) { prep, add ->
+                            Briefings.mergedText(prep.text, add.text, hm.format(topUpTime), add.count) } }
+                            .onFailure { AutoLog.add(this@BriefingService, label, "요약 기록 합치기 실패 · ${it.javaClass.simpleName}") }
                     }
                 } else if (rolling && result.time == 0L) {
                     // 간격 요약인데 새 알림이 없음 → 알림은 안 보냄(자주 요약해도 귀찮지 않게). 기록·위젯에는 남김
@@ -560,6 +564,10 @@ object Briefings {
         return made
     }
     fun hasPendingDrafts(ctx: Context) = runCatching { NotificationDb.get(ctx).openReplies().any { it.draft.isEmpty() } }.getOrDefault(false)
+
+    /** 요약 기록 합치기: 앞 요약 + '➕ HH:mm 뒤에 온 알림' + 뒤 요약(구간 줄·마감 칸 뺌) — 알림에 보이는 것과 같은 꼴 */
+    fun mergedText(prep: String, add: String, hm: String, addCount: Int): String =
+        prep.trimEnd() + "\n\n➕ $hm 뒤에 온 알림 (${addCount}건)\n" + topUpPart(add)
 
     /** 이어 붙일 때: 맨 위 구간 줄(🕘)과 앞 요약에 이미 있는 📌 마감 칸은 뺌 */
     fun topUpPart(body: String): String = body.trim().split(Regex("\\n\\s*\\n"))
