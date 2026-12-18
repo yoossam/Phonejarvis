@@ -12,4 +12,10 @@ class TopUpPartTest {
     @Test fun 마감만_있으면_안내() {
         assertEquals("(새로 정리할 것이 없어요)", Briefings.topUpPart("🕘 a\n\n📌 마감\n- x"))
     }
+    @Test fun 기록_합치기는_알림과_같은_꼴() {
+        val prep = "💬 사람에게 온 메시지 (1개 방)\n- 학부모: 등교 문의\n\n(⏱ 40초)\n"
+        val add = "📌 마감\n- x\n\n💬 사람에게 온 메시지 (1개 방)\n- 동학년: 회의 5시"
+        assertEquals("💬 사람에게 온 메시지 (1개 방)\n- 학부모: 등교 문의\n\n(⏱ 40초)\n\n➕ 16:55 뒤에 온 알림 (2건)\n💬 사람에게 온 메시지 (1개 방)\n- 동학년: 회의 5시",
+            Briefings.mergedText(prep, add, "16:55", 2))
+    }
 }
